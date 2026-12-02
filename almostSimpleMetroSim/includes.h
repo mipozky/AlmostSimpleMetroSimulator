@@ -14,6 +14,9 @@
 #include <iostream>
 #include <ranges>
 #include <string_view>
+#include <functional>
+#include <vector>
+#include <utility>
 
 #include <TGui/TGui.hpp>
 #include <TGui/Backend/SFML-Graphics.hpp>

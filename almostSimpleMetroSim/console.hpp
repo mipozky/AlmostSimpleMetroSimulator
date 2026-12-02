@@ -1,10 +1,12 @@
 #pragma once
-#include <TGui/TGui.hpp>
-#include <TGui/Backend/SFML-Graphics.hpp>
+#include "includes.h"
 #include <iostream>
 #include <string>
 #include <streambuf>
 #include <ostream>
+#include <mutex>
+
+using namespace std;
 
 //bool showfps;
 extern bool showfps;
@@ -12,21 +14,56 @@ extern bool simQuality;
 class Console {
 public:
     Console(tgui::Gui& gui) {
-        panel = tgui::Panel::create({ "60%", "45%" });
+        panel = tgui::Panel::create({ "50%", "45%" });
         panel->getRenderer()->setBackgroundColor({ 30, 30, 30, 220 });
         panel->setVisible(false);
         gui.add(panel);
 
-        history = tgui::TextArea::create();
-        history->setSize({ "100%", "85%" });
-        history->setReadOnly(true);
+        history = tgui::ChatBox::create();
+        history->setSize({ "100%", "90%" });
         history->getRenderer()->setBackgroundColor(tgui::Color::Transparent);
-        history->getRenderer()->setTextColor(tgui::Color::White);
+        history->setLineLimit(500);
+        history->setNewLinesBelowOthers(1);
+        history->setLinesStartFromTop(1);
+        history->setTextColor(tgui::Color::White);
         panel->add(history);
 
         input = tgui::EditBox::create();
-        input->setSize({ "100%", "15%" });
-        input->setPosition(0, "85%");
+        input->setSize({ "100%", "10%" });
+        input->setPosition(0, "90%");
+        input->getRenderer()->setTextColor(tgui::Color::White);
+        input->setDefaultText("Enter command...");
+        panel->add(input);
+
+        input->onReturnKeyPress([this]() {
+            auto text = input->getText().toStdString();
+            if (!text.empty()) {
+                handleCommand(text);
+                input->setText("");
+            }
+            });
+    }
+    void setGui(tgui::Gui& gui) {
+        panel = tgui::Panel::create({ "50%", "45%" });
+        panel->getRenderer()->setBackgroundColor({ 30, 30, 30, 220 });
+        panel->setVisible(false);
+        gui.add(panel);
+
+        history = tgui::ChatBox::create();
+        history->setSize({ "100%", "90%" });
+        history->getRenderer()->setBackgroundColor(tgui::Color::Transparent);
+        history->setLineLimit(500);
+        history->setNewLinesBelowOthers(1);
+        history->setLinesStartFromTop(1);
+        history->setTextColor(tgui::Color::White);
+        panel->add(history);
+
+        input = tgui::EditBox::create();
+        input->setSize({ "100%", "10%" });
+        input->setPosition(0, "90%");
+        input->getRenderer()->setTextColor(tgui::Color::Black);
+		input->getRenderer()->setTextColorFocused(tgui::Color::Black);
+		input->getRenderer()->setTextColorDisabled(tgui::Color::Black);
         input->setDefaultText("Enter command...");
         panel->add(input);
 
@@ -43,46 +80,72 @@ public:
         panel->setVisible(!panel->isVisible());
         if (panel->isVisible()) input->setFocused(true);
     }
-    void on(){
-		panel->setVisible(true);
+    void on() {
+        panel->setVisible(true);
     }
-	bool isVisible() const {
-		return panel->isVisible();
-	}
+    bool isVisible() const {
+        return panel->isVisible();
+    }
     void log(const std::string& msg) {
-        history->setText(history->getText() + msg + "\n");
-        if (history->getText().length() > 10000) {
-            auto currentText = history->getText();
-            history->setText(currentText.substr(5000));
-        }
+        //m.lock();
+        //history->setText(history->getText() + );
+        history->addLine(msg + "\n");
+        //m.unlock();
     }
     void log(const std::string& msg, const tgui::Color& color) {
-        auto oldColor = history->getRenderer()->getTextColor();
-        history->getRenderer()->setTextColor(color);
-        log(msg);
-        history->getRenderer()->setTextColor(oldColor);
-        if (history->getText().length() > 6000) {
-            auto currentText = history->getText();
-            history->setText(currentText.substr(5000));
-        }
+        //m.lock();
+        history->addLine(msg + "\n", color);
+        //m.unlock();
+    }
+
+	void addCommand(const std::string name, const std::function<void(string)> func) {
+		commands.emplace_back(name, func);
 	}
+
 private:
-    void handleCommand(const std::string& cmd) {
+    //mutex m;
+    void handleCommand(const std::string& comand) {
         try {
-            log("> " + cmd);
-            if (cmd == "clear") history->setText("");
+            log("> " + comand);
+			string cmd = comand.substr(0, comand.find(' '));
+            if (cmd == "clear") history->removeAllLines();
             else if (cmd == "exit") exit(0);
-            else if (cmd == "showFps") showfps = !showfps;
-            else if (cmd == "showSimQuality") {simQuality = !simQuality;}
-            else log("Unknown: " + cmd);
+            else if (cmd == "toggleFps") showfps = !showfps;
+			else if (cmd == "toggleSimQuality") simQuality = !simQuality;
+			else if (cmd == "help") {
+				log("Available commands:");
+				log("  clear");
+				log("  exit");
+				log("  toggleFps");
+				log("  toggleSimQuality");
+                for (const auto& pair : commands) {
+					log("  " + pair.first);
+                }
+			}
+            else {
+                bool found = false;
+                for (const auto& pair : commands) {
+                    if (pair.first == cmd) {
+                        std::string args = (comand.size() > cmd.size()) ? comand.substr(cmd.size() + 1) : "";
+                        pair.second(args);
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) {
+                    log("Unknown: " + cmd);
+                }
+            }
         }
         catch (const std::exception& e) {
             log(std::string("Error: ") + e.what(), tgui::Color::Red);
-		}
+        }
     }
 
+	vector<pair<string, function<void(string)>>> commands;
+
     tgui::Panel::Ptr    panel;
-    tgui::TextArea::Ptr history;
+    tgui::ChatBox::Ptr history;
     tgui::EditBox::Ptr  input;
 };
 
@@ -95,7 +158,7 @@ public:
     ConsoleBuf(Console& console, std::ostream& stream, bool error)
         : console_(console), stream_(stream), original_(stream.rdbuf(this))
     {
-		this->error = error;
+        this->error = error;
     }
     ~ConsoleBuf() {
         stream_.rdbuf(original_);
@@ -120,20 +183,19 @@ protected:
 
 private:
     void flush_line() {
-        
+
         if (!buffer_.empty() && buffer_.back() == '\n')
             buffer_.pop_back();
         if (!buffer_.empty())
-            if(error) console_.log(buffer_, tgui::Color::Red);
+            if (error) console_.log(buffer_, tgui::Color::Red);
             else console_.log(buffer_);
         buffer_.clear();
-        
+
     }
 
     Console& console_;
     std::ostream& stream_;
     std::streambuf* original_;
     std::string     buffer_;
-	bool error = false;
+    bool error = false;
 };
-

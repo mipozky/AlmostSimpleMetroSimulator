@@ -13,6 +13,7 @@
 #include "console.hpp"
 #define METER_TO_PX 71.1f
 #include "includes.h"
+function<void(string, tgui::Color)>& consoleLog;
 #include "AssetManager.hpp"
 #include "MGraphics.hpp"
 #include "mevent.hpp"
@@ -45,6 +46,7 @@ void failureDraw(Console& console, tgui::Gui& gui, RenderWindow* window) {
             if (event->is<sf::Event::Closed>()) window->close();
         }
         window->clear({ 20, 0, 0 });
+        console.addBuffer();
         gui.draw();
         window->display();
     }
@@ -210,7 +212,6 @@ struct Consist {
 
     bool advance(TrackPos& p, float ds) {
         const bool reversing = ds < 0.f;
-        // true = progress зростає (рух до nodeB)
         bool moveFwd = (p.forward != reversing);
         p.progress += moveFwd ? std::abs(ds) : -std::abs(ds);
 
@@ -223,16 +224,16 @@ struct Consist {
 
             auto& n = map->nodes[nodeId];
             int next = n.nextSection(p.section);
-            if (next == -1) {                       // глухий кут
+            if (next == -1) {
                 p.progress = moveFwd ? s.length : 0.f;
                 return true;
             }
 
             auto& ns = map->sections[next];
-            moveFwd = (ns.nodeA == nodeId);      // в новій секції йдемо геть від вузла
+            moveFwd = (ns.nodeA == nodeId);
             p.section = next;
             p.progress = moveFwd ? overflow : ns.length - overflow;
-            p.forward = (moveFwd != reversing);    // орієнтація потяга зберігається
+            p.forward = (moveFwd != reversing);
         }
         return false;
     }
@@ -415,7 +416,7 @@ void renderingThread(RenderWindow* window,
 
             if (GetAsyncKeyState(VK_LWIN) & 0x8000 || GetAsyncKeyState(VK_RWIN) & 0x8000)
                 ShowWindow(hwnd, SW_MINIMIZE);
-
+            console.addBuffer();
             gui.draw();
             auto dt = chrono::duration_cast<chrono::seconds>(frameStart - lastFpsTime);
             if (dt.count() >= 1) {
@@ -502,10 +503,14 @@ int main()
     sf::RenderWindow window(desktop, "ASMS", sf::State::Fullscreen, settings);
     tgui::Gui gui{ window };
     Console console{ gui };
+	console.addCommand("test", [&](string args) {
+		console.log("Test command executed with arguments: " + args);
+	});
 
     ConsoleBuf coutBuf(console, std::cout);
     ConsoleBuf cerrBuf(console, std::cerr, true);
     ConsoleBuf clogBuf(console, std::clog);
+    ConsoleBuf sfErrBuf(console, sf::err(), true);
 
     try {
 
