@@ -1,7 +1,7 @@
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 //
 // TGUI - Texus' Graphical User Interface
-// Copyright (C) 2012-2025 Bruno Van de Velde (vdv_b@tgui.eu)
+// Copyright (C) 2012-2026 Bruno Van de Velde (vdv_b@tgui.eu)
 //
 // This software is provided 'as-is', without any express or implied warranty.
 // In no event will the authors be held liable for any damages arising from the use of this software.
@@ -29,14 +29,12 @@
 #include <TGUI/Renderers/ListViewRenderer.hpp>
 #include <TGUI/Text.hpp>
 
-#if !TGUI_EXPERIMENTAL_USE_STD_MODULE
-    #include <set>
-    #include <limits>
-#endif
+#include <set>
+#include <limits>
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TGUI_MODULE_EXPORT namespace tgui
+namespace tgui
 {
     /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
     /// @brief List view widget
@@ -83,7 +81,7 @@ TGUI_MODULE_EXPORT namespace tgui
         /// @param initRenderer Should the renderer be initialized? Should be true unless a derived class initializes it.
         /// @see create
         /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-        ListView(const char* typeName = StaticWidgetType, bool initRenderer = true);
+        explicit ListView(const char* typeName = StaticWidgetType, bool initRenderer = true);
 
         /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
         /// @brief Creates a new list view widget
@@ -476,8 +474,7 @@ TGUI_MODULE_EXPORT namespace tgui
         {
             if (index < m_items.size())
                 return AnyCast<DataType>(m_items[index].data);
-            else
-                throw std::bad_cast();
+            throw std::bad_cast();
         }
 
         /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -948,7 +945,7 @@ TGUI_MODULE_EXPORT namespace tgui
         /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
         // Calculate the width of the column based on its caption when no column width was provided
         /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-        TGUI_NODISCARD float calculateAutoColumnWidth(const Text& text);
+        TGUI_NODISCARD static float calculateAutoColumnWidth(const Text& text);
 
         /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
         // Update the colors of the selected and hovered items

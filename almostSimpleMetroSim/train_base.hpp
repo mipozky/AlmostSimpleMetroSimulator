@@ -14,6 +14,7 @@
 
 #include "mevent.hpp"
 #include "MGraphics.hpp"
+#include "map.hpp"
 
 using namespace std;
 using namespace sf;
@@ -175,7 +176,6 @@ protected:
         }
         void SetVisible(bool visible) { if (visible) Show(); else Hide(); }
     };
-    int mmlength = 20000;
     struct wireBus {
 
         array<float, 32> local{};
@@ -225,6 +225,8 @@ protected:
     RenderWindow* window;
     wireBus wireBus;
 
+
+
     void drawBase() override {
         for (auto& s : spriteList.sprites) {
             window->draw(s.sprite);
@@ -232,7 +234,6 @@ protected:
     }
 
     virtual vector<MEvent> simulate(vector<MEvent>* input, float dt) {
-		//speed += accel * dt;
         return {};
     }
     float movedDistance = 0.0f;
@@ -251,17 +252,20 @@ protected:
     };
     
 public:
+    int mmlength = 20000;
+    ALSFreq alsFreq = 0;
+    int signSpeedLimit = 0;
     virtual ~Ent_Train() {
-        std::ofstream file("force" + std::to_string(entityId) + ".txt", std::ios::app);
+    //    std::ofstream file("force" + std::to_string(entityId) + ".txt", std::ios::app);
 
-            if (file.is_open()) {
-                string sum = "";
-				for (const auto& force : forceHistory) {
-					sum += std::to_string(force) + "\n";
-				}
-				file << sum;
-				file.close();
-            }
+    //        if (file.is_open()) {
+    //            string sum = "";
+				//for (const auto& force : forceHistory) {
+				//	sum += std::to_string(force) + "\n";
+				//}
+				//file << sum;
+				//file.close();
+    //        }
     };
     float main750v = 0;
     UI ui;
@@ -306,8 +310,6 @@ public:
     array<float, 32> sendWires() { return wireBus.local; }
     void            setWires(array<float, 32> wires) { wireBus.train = wires; }
 
-
-
     void setScale(float coef = 1) {
         scale.x = scale.y = mmlength * coef / 10000.0f;
         for (auto& s : spriteList.sprites) s.sprite.setScale(scale);
@@ -350,7 +352,8 @@ public:
 	double netForce = 0.0;
 	double mass = 0.0;
     int capacity = 0;
-    vector <double> forceHistory;
+    //vector <double> forceHistory;
+    
 protected:
     struct relay {
         bool   normallyClosed = false;

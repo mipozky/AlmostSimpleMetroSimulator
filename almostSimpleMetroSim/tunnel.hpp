@@ -4,72 +4,88 @@
 #include <SFML/Graphics.hpp>
 #include <mutex>
 #include <deque>
+#include "map.hpp"
 using namespace sf;
 using namespace std;
 
-struct tunnel {
-  Sprite spr;
-  float texXStart;
-  float texXEnd;
-
-  tunnel(Texture &tex, float texXStart, float texXEnd)
-      : spr(tex), texXStart(texXStart), texXEnd(texXEnd) {
-    spr.setOrigin(Vector2f(texXStart, tex.getSize().y / 2));
-  }
-
-  float getVisualWidth() const { return texXEnd - texXStart; }
-};
-
 class tunnelSet {
-    std::deque<tunnel> tunnels;
+	struct TunnelSprite {
+		Sprite sprite;
+		string textureType;
+		int sectionIndex;
+		int spriteIndex;
+	};
+    std::deque<TunnelSprite> tunnels;
     RenderWindow* window;
     Texture tunnelTexture;
-    float texXStart = 438.f;
-    float texXEnd = 772.f;
     bool generatedFirst = false;
     mutex mutex;
+    Map& map;
+	int zeroPos = 0;
+	int currentOffset = 0;
 public:
-    tunnelSet(RenderWindow* window, Texture& tex, Vector2f offsets)
-        : window(window), tunnelTexture(tex) {
-        texXStart = offsets.x;
-        texXEnd = offsets.y;
+    tunnelSet(RenderWindow* window, Texture& tex, Map& m)
+        : window(window), tunnelTexture(tex), map(m) {
     }
-    float getWidth() const { return texXEnd - texXStart; }
-
+	int currentSection = 0;
+	float sectionProgress = 0.f;
+	bool endPlaced = false;
     void generateTunnel() {
-        float y = window->getSize().y / 2.f;
-        float w = getWidth();
-        float screenWidth = window->getSize().x;
-        float margin = 500.f;
+        const float sw = window->getSize().x;
+        const float y = window->getSize().y / 2.f;
+        const float margin = 500.f;
 
-        while (!tunnels.empty() && tunnels.back().spr.getPosition().x > screenWidth + margin) {
+        while (!tunnels.empty() &&
+            tunnels.back().sprite.getPosition().x > sw + margin)
             tunnels.pop_back();
-        }
-        while (!tunnels.empty() && tunnels.front().spr.getPosition().x < -margin - w) {
-            tunnels.pop_front();
-        }
-        while (tunnels.empty() || tunnels.front().spr.getPosition().x > -margin) {
-            float newX = tunnels.empty() ? 0.f : tunnels.front().spr.getPosition().x - w;
 
-            tunnel t(tunnelTexture, texXStart, texXEnd);
-            t.spr.setPosition(Vector2f(newX, y));
-            t.spr.setScale(Vector2f(2, 2));
-            tunnels.push_front(t);
+        // стартове заповнення: плитка під головою + плитки позаду, до правого краю
+        if (tunnels.empty()) {
+            endPlaced = false;
+            tunnelType& tt = map.sections[currentSection].tunnelTyp;
+            float w = tt.mainSpr.getTextureRect().size.x;
 
-            while (tunnels.back().spr.getPosition().x < screenWidth + margin) {
-                float newX = tunnels.back().spr.getPosition().x + w;
+            TunnelSprite first{ tt.mainSpr, tt.textType, currentSection, 0 };
+            first.sprite.setPosition(Vector2f(0.f, y));
+            tunnels.push_back(std::move(first));
 
-                tunnel t(tunnelTexture, texXStart, texXEnd);
-                t.spr.setPosition(Vector2f(newX, y));
-                t.spr.setScale(Vector2f(2, 2));
-                tunnels.push_back(t);
+            for (int i = 1; tunnels.back().sprite.getPosition().x < sw + margin; ++i) {
+                TunnelSprite b{ tt.mainSpr, tt.textType, currentSection, -i };
+                b.sprite.setPosition(Vector2f(tunnels.back().sprite.getPosition().x + w, y));
+                tunnels.push_back(std::move(b));
             }
+        }
+        while (!endPlaced && tunnels.front().sprite.getPosition().x > -margin) {
+            int secIdx = tunnels.front().sectionIndex;
+            int sprIdx = tunnels.front().spriteIndex + 1;
+
+            Map::Section& sec = map.sections[secIdx];
+            float tileMeters = sec.tunnelTyp.mainSpr.getTextureRect().size.x * 2 / METER_TO_PX;
+            int count = (int)ceil(sec.length / tileMeters);
+
+            bool end = false;
+            if (sprIdx >= count) {
+                int next = map.nodes[sec.nodeB].nextSection(secIdx);
+                if (next == -1) end = true;
+                else { secIdx = next; sprIdx = 0; }
+            }
+
+            tunnelType& tt = map.sections[secIdx].tunnelTyp;
+            const Sprite& spr = end ? tt.endSpr : tt.mainSpr;
+            float w = spr.getTextureRect().size.x * 2;
+            float x = tunnels.front().sprite.getPosition().x - w;
+
+            TunnelSprite ts{ spr, tt.textType, secIdx, sprIdx };
+            ts.sprite.setPosition(Vector2f(x, y));
+			ts.sprite.setScale(Vector2f(2, 2));
+            tunnels.push_front(std::move(ts));
+            if (end) endPlaced = true;
         }
     }
     void moveTunnels(Vector2f offset) {
 
-        for (tunnel& T : tunnels) {
-            T.spr.move(offset);
+        for (auto& T : tunnels) {
+            T.sprite.move(offset);
         }
     }
     void simulate(float offset) {
@@ -79,13 +95,13 @@ public:
     }
     void draw() {
         std::lock_guard<std::mutex> lock(mutex);
-        for (const tunnel& T : tunnels) {
+        for (const auto& T : tunnels) {
             try {
-                window->draw(T.spr);
+                window->draw(T.sprite);
             }
             catch
             (const exception& e) {
-                throw runtime_error(string("Error drawing tunnel: ") + e.what());
+                throw runtime_error(string("Error drawing tunnels: ") + e.what());
             }
         }
     }

@@ -47,3 +47,5 @@ FileName.cpp
 
 # debug information files
 *.dwo
+
+*.py

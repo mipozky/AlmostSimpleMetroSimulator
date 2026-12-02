@@ -1,7 +1,7 @@
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 //
 // TGUI - Texus' Graphical User Interface
-// Copyright (C) 2012-2025 Bruno Van de Velde (vdv_b@tgui.eu)
+// Copyright (C) 2012-2026 Bruno Van de Velde (vdv_b@tgui.eu)
 //
 // This software is provided 'as-is', without any express or implied warranty.
 // In no event will the authors be held liable for any damages arising from the use of this software.
@@ -26,37 +26,31 @@
 #define TGUI_BACKEND_FONT_FREETYPE_HPP
 
 #include <TGUI/Config.hpp>
-#if !TGUI_BUILD_AS_CXX_MODULE
-    #include <TGUI/Backend/Font/BackendFont.hpp>
-#endif
+#include <TGUI/Backend/Font/BackendFont.hpp>
 
-#if !TGUI_EXPERIMENTAL_USE_STD_MODULE
-    #include <unordered_map>
-#endif
+#include <unordered_map>
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-#if !TGUI_BUILD_AS_CXX_MODULE
-    using FT_Library = struct FT_LibraryRec_*;
-    using FT_Face = struct FT_FaceRec_*;
-    using FT_Stroker = struct FT_StrokerRec_*;
-#endif
+using FT_Library = struct FT_LibraryRec_*;
+using FT_Face = struct FT_FaceRec_*;
+using FT_Stroker = struct FT_StrokerRec_*;
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TGUI_MODULE_EXPORT namespace tgui
+namespace tgui
 {
     /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
     /// @brief Font implementations that uses FreeType directly to load glyphs
     /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-    class TGUI_API BackendFontFreetype : public BackendFont
+    class TGUI_API BackendFontFreeType : public BackendFont
     {
     public:
 
         /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
         /// @brief Destructor that cleans up the FreeType resources
         /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-        ~BackendFontFreetype() override;
+        ~BackendFontFreeType() override;
 
         /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
         /// @brief Loads a font from memory
@@ -139,7 +133,7 @@ TGUI_MODULE_EXPORT namespace tgui
         TGUI_NODISCARD float getAscent(unsigned int characterSize) override;
 
         /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-        /// @brief Returns the maximum height of a glyph below the baseline
+        /// @brief Returns the maximum height of a glyph below the baseline as a negative value
         ///
         /// @param characterSize  Size of the characters
         ///
@@ -278,6 +272,8 @@ TGUI_MODULE_EXPORT namespace tgui
     };
 
     /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+    using BackendFontFreetype TGUI_DEPRECATED("Use BackendFontFreeType instead (capital T)") = BackendFontFreeType;
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

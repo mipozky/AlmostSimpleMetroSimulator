@@ -1013,17 +1013,23 @@ public:
         double axleLoad = (mass / 4.0) * g;
         double maxAdhesionForcePerBogie = muV * axleLoad * 2.0;
 
-        bogieTractionForce = clamp(bogieTractionForce, -maxAdhesionForcePerBogie, maxAdhesionForcePerBogie)/2.3;
+        bogieTractionForce = clamp(bogieTractionForce, -maxAdhesionForcePerBogie, maxAdhesionForcePerBogie);
 
-        frontBogieTraction = bogieTractionForce;
-        rearBogieTraction = bogieTractionForce;
+        frontBogieTraction = bogieTractionForce / 2.0;
+        rearBogieTraction = bogieTractionForce / 2.0;
+		counter++;
+		//if (counter == 100) {
+			//std::cout << "rot rate: " << rotationRate << " rad/s, bogieTractionForce: " << bogieTractionForce << " N, frontBogieTraction: " << frontBogieTraction << " N, rearBogieTraction: " << rearBogieTraction << " N" << std::endl;
+		//	counter = 0;
+		//}
     }
+	int counter = 0;
     double gearRatio = 5.33;
     double gearEfficiency = 0.95;
     double wheelRadius = 0.39;
 	double frontBogieTraction = 0.0;
 	double rearBogieTraction = 0.0;
-    float g = 9.81;
+    const float g = 9.81;
     float defMass = 31700;
     double PneumaticPow = 1.2;
     double MaxBrakeDecel = 1.1;
@@ -1161,6 +1167,11 @@ public:
         spl.sprites[S::wheelFR].relPos = Vector2f(197 * 2, 171 * 2);
         spl.sprites[S::wheelRF].relPos = Vector2f(596 * 2, 171 * 2);
         spl.sprites[S::wheelRR].relPos = Vector2f(678 * 2, 171 * 2);
+
+        spl.sprites[S::wheelFF].sprite.setRotation(-degrees(rand() % 360));
+        spl.sprites[S::wheelFR].sprite.setRotation(-degrees(rand() % 360));
+        spl.sprites[S::wheelRF].sprite.setRotation(-degrees(rand() % 360));
+        spl.sprites[S::wheelRR].sprite.setRotation(-degrees(rand() % 360));
 
         Font& font = tm.get<Font>("fonts/consolas.ttf");
 
@@ -2236,10 +2247,10 @@ public:
         buttons.process();
 
         using S = SpriteSlot;
+        double WrotationRate = (speed * METER_TO_PX * 180.0) / (M_PI * ((171.0 - 153.0) * spl.sprites[S::wheelFF].sprite.getScale().x));
+        //double WrotationRate = (speed * METER_TO_PX * 180.0) / (M_PI * (171.0 - 153.0));
 
-        rotationRate = (speed * METER_TO_PX * 180.0) / (M_PI * 171.0 - 153.0);
-
-        double deltaAngle = rotationRate * dt;
+        double deltaAngle = WrotationRate * dt;
         spl.sprites[S::wheelFF].sprite.setRotation(-degrees(deltaAngle) + spl.sprites[S::wheelFF].sprite.getRotation());
         spl.sprites[S::wheelFR].sprite.setRotation(-degrees(deltaAngle) + spl.sprites[S::wheelFR].sprite.getRotation());
         spl.sprites[S::wheelRF].sprite.setRotation(-degrees(deltaAngle) + spl.sprites[S::wheelRF].sprite.getRotation());

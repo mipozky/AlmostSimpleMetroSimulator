@@ -294,12 +294,11 @@ namespace mg {
             Vector2f hingeScreen = handle.getPosition();
 
             float dx = mousePos.x - hingeScreen.x;
-            if (side) dx = -dx;              // <-- дзеркалимо вісь X для правосторонніх важелів
+            if (side) dx = -dx;
             float dy = mousePos.y - hingeScreen.y;
 
             float rawAngle = atan2(dy, dx);
 
-            // далі все як було, без змін
             float startRad = startAngle * (M_PI / 180.f);
             float relative = rawAngle - startRad;
 

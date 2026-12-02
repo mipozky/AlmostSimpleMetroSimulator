@@ -10,6 +10,10 @@
 #include <optional>
 #include <vector>
 #include <string>
+#include <fstream>
+#include <iostream>
+#include <ranges>
+#include <string_view>
 
 #include <TGui/TGui.hpp>
 #include <TGui/Backend/SFML-Graphics.hpp>

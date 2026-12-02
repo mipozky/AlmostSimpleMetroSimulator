@@ -157,6 +157,7 @@
     <ClInclude Include="703_E.hpp" />
     <ClInclude Include="console.hpp" />
     <ClInclude Include="includes.h" />
+    <ClInclude Include="map.hpp" />
     <ClInclude Include="mevent.hpp" />
     <ClInclude Include="MGraphics.hpp" />
     <ClInclude Include="AssetManager.hpp" />

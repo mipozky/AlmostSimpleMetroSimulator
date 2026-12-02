@@ -206,10 +206,128 @@ struct Consist {
         }
     }
 
-    void update(float dT) {
-        for (auto& t : cars) {
-            t->main750v = 750;
+    struct TrackPos { int section = 0; float progress = 0; bool forward = true; } headPos;
+
+    bool advance(TrackPos& p, float ds) {
+        const bool reversing = ds < 0.f;
+        // true = progress зростає (рух до nodeB)
+        bool moveFwd = (p.forward != reversing);
+        p.progress += moveFwd ? std::abs(ds) : -std::abs(ds);
+
+        for (;;) {
+            auto& s = map->sections[p.section];
+            int nodeId; float overflow;
+            if (moveFwd && p.progress >= s.length) { nodeId = s.nodeB; overflow = p.progress - s.length; }
+            else if (!moveFwd && p.progress < 0.f) { nodeId = s.nodeA; overflow = -p.progress; }
+            else break;
+
+            auto& n = map->nodes[nodeId];
+            int next = n.nextSection(p.section);
+            if (next == -1) {                       // глухий кут
+                p.progress = moveFwd ? s.length : 0.f;
+                return true;
+            }
+
+            auto& ns = map->sections[next];
+            moveFwd = (ns.nodeA == nodeId);      // в новій секції йдемо геть від вузла
+            p.section = next;
+            p.progress = moveFwd ? overflow : ns.length - overflow;
+            p.forward = (moveFwd != reversing);    // орієнтація потяга зберігається
         }
+        return false;
+    }
+
+    Map* map = nullptr;
+
+	void fixPosAtStart() {
+		advance(headPos, cars.size() * cars[0]->mmlength / 1000.0f);
+	}
+
+	void drawPointAtHead(RenderWindow& window) {
+        if(!map->minimapEnabled) return;
+		auto& s = map->sections[headPos.section];
+        float r = 5.f * map->metersPerPixel;
+		CircleShape c{ r };
+        View old = window.getView();
+        window.setView(map->minimapView);
+		c.setFillColor(Color::Blue);
+        size_t idx = std::min(s.visualPoints.size() - 1, (size_t)(headPos.progress / s.length * s.visualPoints.size()));
+		c.setPosition(s.visualPoints[idx]);
+		c.setOrigin(Vector2f(r, r));
+		window.draw(c);
+		window.setView(old);
+	}
+    void drawTrainAtMinimap(RenderWindow& window) {
+        if (!map->minimapEnabled) return;
+
+        View old = window.getView();
+        window.setView(map->minimapView);
+
+        const float widthMeters = 2.68f;
+        RectangleShape rect{ Vector2f(0.f, widthMeters) };
+        rect.setOrigin(Vector2f(0.f, widthMeters / 2.f));
+        rect.setFillColor(Color::Transparent);
+        rect.setOutlineThickness(2.f * map->metersPerPixel);
+        rect.setOutlineColor(sf::Color(70, 130, 180));
+
+        auto samplePoint = [&](const TrackPos& pos) -> Vector2f {
+            const auto& sec = map->sections[pos.section];
+            if (sec.visualPoints.empty()) return { 0.f, 0.f };
+            float ratio = (sec.length > 0.f) ? (pos.progress / sec.length) : 0.f;
+            size_t idx = static_cast<size_t>(std::clamp(ratio, 0.f, 1.f) * static_cast<float>(sec.visualPoints.size() - 1));
+            return sec.visualPoints[idx];
+            };
+
+        TrackPos pos1 = headPos;
+        for (size_t i = 0; i < cars.size(); i++) {
+            float lengthMeters = std::max(0.1f, cars[i]->mmlength / 1000.0f);
+            rect.setSize(Vector2f(lengthMeters, widthMeters));
+
+            TrackPos pos2 = pos1;
+            advance(pos2, -lengthMeters);
+
+            Vector2f p1 = samplePoint(pos1);
+            Vector2f p2 = samplePoint(pos2);
+
+            float angleRad = atan2(p2.y - p1.y, p2.x - p1.x);
+            rect.setRotation(sf::degrees(angleRad * 180.f / M_PI));
+            rect.setPosition(p1);
+            window.draw(rect);
+
+            pos1 = pos2;
+        }
+
+        window.setView(old);
+    }
+    TrackPos getNextPosAlongTrack(float distance) {
+		TrackPos outPos = headPos;
+		advance(outPos, distance);
+		return outPos;
+	}
+
+    void applyTrackData() {
+        auto& s = map->sections[headPos.section];
+        for (auto& t : cars) {
+            t->main750v = s.thirdRail ? s.voltage : 0;
+            t->signSpeedLimit = s.signSpeedLimit;
+            t->alsFreq = s.freq;
+        }
+    }
+	void setSpeed(int speed) {
+		for (auto& t : cars) {
+            t->speed = speed;
+		}
+	}
+
+    void updateTrack(float dt) {
+		auto& headcar = findActiveHead(cars);
+        float ds = headcar.speed * dt;
+        if(advance(headPos, ds)) setSpeed(0);
+        applyTrackData();
+    }
+
+    void update(float dT) {
+        updateTrack(dT);
         updateWires();
         updateMovement(dT); 
         writeWagonCount();
@@ -229,6 +347,29 @@ struct Consist {
             addWagon(make_unique<TrainType>(i, window, tm));
         }
     }
+    Consist splitTrain(int afterIndex) {
+        Consist newTrain;
+        auto splitIt = cars.begin() + afterIndex + 1;
+		auto headIndex = findActiveHead(cars).wagonId;
+
+        if (headIndex < afterIndex) {
+            newTrain.cars.insert(newTrain.cars.end(),
+                std::make_move_iterator(splitIt),
+                std::make_move_iterator(cars.end()));
+            cars.erase(splitIt, cars.end());
+        }
+        else {
+            newTrain.cars.insert(newTrain.cars.end(),
+                std::make_move_iterator(cars.begin()),
+                std::make_move_iterator(splitIt));
+            cars.erase(cars.begin(), splitIt);
+        }
+        newTrain.map = map;
+        //newTrain.headPos = headPos; //redo
+		newTrain.cars[0]->isHead = true;
+
+        return newTrain;
+    }
 };
 
 void renderingThread(RenderWindow* window,
@@ -237,7 +378,8 @@ void renderingThread(RenderWindow* window,
     atomic<bool>& running,
     tgui::Gui& gui,
     Console& console,
-    atomic<bool>& renderFailed
+    atomic<bool>& renderFailed,
+	Map& activeMap
 )
 {
     Font font;
@@ -251,7 +393,6 @@ void renderingThread(RenderWindow* window,
     simQualityCounter.setFillColor(sf::Color::White);
     simQualityCounter.setPosition(Vector2f(10.f, 40.f));
     window->setVerticalSyncEnabled(true);
-    SetThreadDescription(GetCurrentThread(), L"Renderer");
     try {
         window->clear({ 0,0,0 });
         window->display();
@@ -287,11 +428,13 @@ void renderingThread(RenderWindow* window,
                 window->draw(fpsCounter);
             }
             if (simQuality) {
-                simQualityCounter.setString("SQ: " + to_string(simSpeed));
+                simQualityCounter.setString("SQ: " + to_string(simSpeed/0.01f*100.f) + "%");
                 window->draw(simQualityCounter);
             }
 
-
+            activeMap.drawMinimap(*window);
+			consist.drawPointAtHead(*window);
+			consist.drawTrainAtMinimap(*window);
             window->display();
             ++counter;
         }
@@ -319,8 +462,6 @@ void simulator(
 
         auto lastTime = chrono::steady_clock::now();
 
-        SetThreadDescription(GetCurrentThread(), L"Simulator");
-
         while (running.load()) {
             auto currentTime = chrono::steady_clock::now();
             chrono::duration<float> deltaTime = currentTime - lastTime;
@@ -330,19 +471,6 @@ void simulator(
 
             inputEvents.clear();
             bus.drainTo(inputEvents);
-
-            {
-                //cant remember this bullshit, remake from scratch?
-
-                /*auto view = reg.view<train_base::EventBuffer>();
-                for (auto e : view) {
-                    auto& buffer = view.get<train_base::EventBuffer>(e);
-                    for (auto& m : buffer.events) {
-                        inputEvents.push_back(m);
-                    }
-                    buffer.events.clear();
-                }*/
-            }
             consist.update(dt);
 
             for (auto& t : consist.cars) {
@@ -365,6 +493,7 @@ void simulator(
 }
 int main()
 {
+    srand(time(NULL));
     //_CrtSetDbgFlag(_CRTDBG_ALLOC_MEM_DF | _CRTDBG_LEAK_CHECK_DF);
     ShowWindow(GetConsoleWindow(), 0);
     sf::ContextSettings settings;
@@ -383,10 +512,16 @@ int main()
         //setupDebugBox(gui);
 
         AssetManager tm;
-        tunnelSet tunnels(&window, tm.get<Texture>("textures\\tunnels\\tunel_sq_t1.png"), { 0, 345 });
-        Consist consist;
+        Map activeMap{tm};
+		activeMap.load("maps\\spl_kl-zv.asmsmap");
+		activeMap.generateMiniMap(window.getSize());
 
-        consist.createConsist<Ent_Train_E>(2, &window, tm);
+        tunnelSet tunnels(&window, mg::emptyTex, activeMap);
+        Consist consist;
+		consist.map = &activeMap;
+        consist.fixPosAtStart();
+
+        consist.createConsist<Ent_Train_E>(5, &window, tm);
 
 
         for (auto& t : consist.cars) {
@@ -394,8 +529,9 @@ int main()
         }
         for (int i = 0; i < consist.cars.size(); i++) {
             sf::Sprite sprite = consist.cars[i]->getSprite(0);
-            float posy = (window.getSize().y / 2 - sprite.getGlobalBounds().size.y / 2);
-            float posx = (float)i * sprite.getGlobalBounds().size.x - 130 * i;
+            sf::Vector2f spp (sprite.getLocalBounds().size.x * sprite.getScale().x, sprite.getLocalBounds().size.y * sprite.getScale().y);
+            float posy = (window.getSize().y / 2 - spp.y / 2);
+            float posx = (float)i * spp.x - 130 * i;
             Vector2f pos(posx, posy);
             consist.cars[i]->setPos(pos);
             consist.cars[i]->updatePos();
@@ -406,7 +542,7 @@ int main()
         atomic<bool> renderFailed{ false };
 
         window.setActive(false);
-        jthread renderThread(renderingThread, &window, ref(consist), ref(tunnels), ref(running), ref(gui), ref(console), ref(renderFailed));
+        jthread renderThread(renderingThread, &window, ref(consist), ref(tunnels), ref(running), ref(gui), ref(console), ref(renderFailed), ref(activeMap));
         jthread simThread([&]() { simulator(consist, tunnels, bus, running, gui, console); });
 
 
@@ -426,12 +562,30 @@ int main()
                     ev->is<Event::MouseButtonReleased>())
                 {
                     for (auto& t : consist.cars) t->ui.checkEvents(*ev);
+					activeMap.minimapProcessMBPress(*ev, window);
                 }
                 else if (ev->is<Event::MouseMoved>()) {
                     for (auto& t : consist.cars) t->ui.checkEvents(*ev);
+					if (activeMap.minimapEnabled && activeMap.fullscreen) {
+                        auto* mm = ev->getIf<Event::MouseMoved>();
+						if(activeMap.isMouseButtonHeld) {
+							activeMap.moveMinimap(mm->position);
+						}
+					}
+                }
+				else if (auto* mws = ev->getIf<Event::MouseWheelScrolled>()) {
+                    if (activeMap.minimapEnabled && activeMap.fullscreen) activeMap.zoomMinimap(-mws->delta < 0 ? 0.8f : 1.25f);
                 }
                 else if (const auto* kp = ev->getIf<Event::KeyPressed>()) {
                     if (kp->code == sf::Keyboard::Key::Grave)console.toggle();
+					if (kp->code == sf::Keyboard::Key::M) activeMap.minimapEnabled = !activeMap.minimapEnabled;
+                    if (kp->code == sf::Keyboard::Key::N and activeMap.minimapEnabled) {
+                        activeMap.fullscreen = !activeMap.fullscreen;
+						activeMap.minimapCenter = { 0.f, 0.f };
+						activeMap.metersPerPixel = 10.f;
+                        activeMap.updateMinimapView();
+						activeMap.initMinimapView(window.getSize());
+                    }
                     if (!console.isVisible()) {
                         MEvent m;
                         m.type = "KeyPressed";
