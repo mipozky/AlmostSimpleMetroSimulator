@@ -5,7 +5,6 @@
 #include <sstream>
 #include "MGraphics.hpp"
 #pragma once 
-#define METER_TO_PX 71.1f
 #define MAP_API 2
 
 using namespace std;

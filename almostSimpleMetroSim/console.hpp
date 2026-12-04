@@ -86,25 +86,30 @@ public:
     bool isVisible() const {
         return panel->isVisible();
     }
-    void log(const std::string& msg) {
-        //m.lock();
-        //history->setText(history->getText() + );
-        history->addLine(msg + "\n");
-        //m.unlock();
-    }
-    void log(const std::string& msg, const tgui::Color& color) {
-        //m.lock();
-        history->addLine(msg + "\n", color);
-        //m.unlock();
+    void log(const string& msg) { log(msg, tgui::Color::White); }
+    void log(const string& msg, const tgui::Color& color) {
+        lock_guard<mutex> lk(m);
+        buffer.emplace_back(msg, color);
     }
 
-	void addCommand(const std::string name, const std::function<void(string)> func) {
+    void addBuffer() {
+        vector<pair<string, tgui::Color>> pending;
+        {
+            lock_guard<mutex> lk(m);
+            pending.swap(buffer);
+        }
+        for (auto& [text, color] : pending)
+            history->addLine(text + "\n", color);
+    }
+
+	void addCommand(const string name, const function<void(string)> func) {
 		commands.emplace_back(name, func);
 	}
 
 private:
-    //mutex m;
-    void handleCommand(const std::string& comand) {
+    mutex m;
+	vector<pair<string, tgui::Color>> buffer;
+    void handleCommand(const string& comand) {
         try {
             log("> " + comand);
 			string cmd = comand.substr(0, comand.find(' '));
@@ -126,7 +131,7 @@ private:
                 bool found = false;
                 for (const auto& pair : commands) {
                     if (pair.first == cmd) {
-                        std::string args = (comand.size() > cmd.size()) ? comand.substr(cmd.size() + 1) : "";
+                        string args = (comand.size() > cmd.size()) ? comand.substr(cmd.size() + 1) : "";
                         pair.second(args);
                         found = true;
                         break;
@@ -137,8 +142,8 @@ private:
                 }
             }
         }
-        catch (const std::exception& e) {
-            log(std::string("Error: ") + e.what(), tgui::Color::Red);
+        catch (const exception& e) {
+            log(string("Error: ") + e.what(), tgui::Color::Red);
         }
     }
 
@@ -149,13 +154,13 @@ private:
     tgui::EditBox::Ptr  input;
 };
 
-class ConsoleBuf : public std::streambuf {
+class ConsoleBuf : public streambuf {
 public:
-    ConsoleBuf(Console& console, std::ostream& stream)
+    ConsoleBuf(Console& console, ostream& stream)
         : console_(console), stream_(stream), original_(stream.rdbuf(this))
     {
     }
-    ConsoleBuf(Console& console, std::ostream& stream, bool error)
+    ConsoleBuf(Console& console, ostream& stream, bool error)
         : console_(console), stream_(stream), original_(stream.rdbuf(this))
     {
         this->error = error;
@@ -172,10 +177,10 @@ protected:
         return c;
     }
 
-    std::streamsize xsputn(const char* s, std::streamsize n) override {
+    streamsize xsputn(const char* s, streamsize n) override {
         buffer_.append(s, n);
         auto pos = buffer_.rfind('\n');
-        if (pos != std::string::npos) {
+        if (pos != string::npos) {
             flush_line();
         }
         return n;
@@ -194,8 +199,8 @@ private:
     }
 
     Console& console_;
-    std::ostream& stream_;
-    std::streambuf* original_;
-    std::string     buffer_;
+    ostream& stream_;
+    streambuf* original_;
+    string     buffer_;
     bool error = false;
 };

@@ -11,15 +11,14 @@
 #include <TGui/TGui.hpp>
 #include <TGui/Backend/SFML-Graphics.hpp>
 #include "console.hpp"
-#define METER_TO_PX 71.1f
 #include "includes.h"
-function<void(string, tgui::Color)>& consoleLog;
 #include "AssetManager.hpp"
 #include "MGraphics.hpp"
 #include "mevent.hpp"
 #include "tunnel.hpp"
 #include "train_base.hpp"
 #include "703_E.hpp"
+#include "map.hpp"
 bool showfps = false;
 bool simQuality = false;
 #include <SFML/OpenGL.hpp>
@@ -191,13 +190,16 @@ struct Consist {
     }
 
     void updateMovement(float dt) {
+
         float totalMass = 0.f;
         float totalForce = 0.f;
+		float totalLength = 0.f;
         for (auto& t : cars) {
             totalMass += t->mass;
             totalForce += t->netForce;
+			totalLength += t->mmlength / 1000.0f;
         }
-        if (totalMass <= 0.f) return;
+        tailPos = getNextPosAlongTrack(-totalLength);
 
         float sharedAccel = totalForce / totalMass;
         float newSpeed = findActiveHead(cars).speed + sharedAccel * dt;
@@ -208,7 +210,7 @@ struct Consist {
         }
     }
 
-    struct TrackPos { int section = 0; float progress = 0; bool forward = true; } headPos;
+    struct TrackPos { int section = 0; float progress = 0; bool forward = true; } headPos, tailPos;
 
     bool advance(TrackPos& p, float ds) {
         const bool reversing = ds < 0.f;
@@ -239,6 +241,11 @@ struct Consist {
     }
 
     Map* map = nullptr;
+
+	void addDriverToHead(shared_ptr<Driver> driver) {
+		auto& head = findActiveHead(cars);
+		head.addDriver(driver);
+	}
 
 	void fixPosAtStart() {
 		advance(headPos, cars.size() * cars[0]->mmlength / 1000.0f);
@@ -326,14 +333,49 @@ struct Consist {
         if(advance(headPos, ds)) setSpeed(0);
         applyTrackData();
     }
+    void checkDriverPosition() {
+        for (size_t i = 0; i < cars.size(); ++i) {
+            auto& t = cars[i];
+            if (!t->activeDriver) continue;
+            auto driver = t->activeDriver;
+            const auto carStart = t->carIntStart;
+            const auto carEnd = t->carIntStart + t->carIntLength;
+            if (driver->localPos <= carStart and i > 0) {
+                auto& prevCar = cars[i - 1];
+                prevCar->addDriver(driver);
+                driver->localPos = prevCar->carIntStart + prevCar->carIntLength - 1;
+                t->removeDriver();
+                float ofs = prevCar->mmlength / 1000.0f * METER_TO_PX * DRAW_SCALE;
+                moveAllSprites(Vector2f(ofs, 0.f));
+                offset += ofs;
+            }
+            else if (driver->localPos >= carEnd and i + 1 < cars.size()) {
+                auto& nextCar = cars[i + 1];
+                nextCar->addDriver(driver);
+                driver->localPos = nextCar->carIntStart + 1;
+                t->removeDriver();
+                float ofs = nextCar->mmlength / 1000.0f * METER_TO_PX * DRAW_SCALE;
+                moveAllSprites( -Vector2f(ofs , 0.f));
+                offset -= ofs;
+            }
+        }
+    }
 
-    void update(float dT) {
+	void moveAllSprites(Vector2f delta) {
+		for (auto& t : cars) {
+			t->setPos(t->getPos() + delta);
+		}
+	}
+	float offset = 0;
+
+	void update(float dT) {
         updateTrack(dT);
         updateWires();
         updateMovement(dT); 
         writeWagonCount();
         equalizeTrainLinePressure(dT);
         equalizeBrakeLinePressure(dT);
+        checkDriverPosition();
     }
 
 
@@ -348,6 +390,7 @@ struct Consist {
             addWagon(make_unique<TrainType>(i, window, tm));
         }
     }
+	Consist() = default;
     Consist splitTrain(int afterIndex) {
         Consist newTrain;
         auto splitIt = cars.begin() + afterIndex + 1;
@@ -380,7 +423,8 @@ void renderingThread(RenderWindow* window,
     tgui::Gui& gui,
     Console& console,
     atomic<bool>& renderFailed,
-	Map& activeMap
+	Map& activeMap,
+	shared_ptr<Driver> driver
 )
 {
     Font font;
@@ -407,12 +451,20 @@ void renderingThread(RenderWindow* window,
             auto frameStart = chrono::steady_clock::now();
             window->clear();
             tunnels.draw();
+			//consoleLog("Rendered tunnels");
+            Vector2f trainOffset = driver->state != Driver::State::Seated ? Vector2f(window->getSize().x - driver->walking.getPosition().x - window->getSize().x, 0) : Vector2f(0.f, 0.f);
             for (auto& t : consist.cars) {
-                t->draw();
+                t->drawLow();
             }
+			driver->draw(window);
+            for (auto& t : consist.cars) {
+                t->drawHigh();
+            }
+           // consoleLog("Rendered trains");
             for (auto& t : consist.cars) {
                 t->drawui();
             }
+           // consoleLog("Rendered train ui");
 
             if (GetAsyncKeyState(VK_LWIN) & 0x8000 || GetAsyncKeyState(VK_RWIN) & 0x8000)
                 ShowWindow(hwnd, SW_MINIMIZE);
@@ -454,16 +506,17 @@ void simulator(
     MEventBus& bus,
     atomic<bool>& running,
     tgui::Gui& gui,
-    Console& console)
+    Console& console,
+    shared_ptr<Driver> driver)
 {
     try {
-
+        float lastOffset = 0.f;
         vector<MEvent> inputEvents;
         inputEvents.reserve(64);
 
         auto lastTime = chrono::steady_clock::now();
 
-        while (running.load()) {
+        while (running) {
             auto currentTime = chrono::steady_clock::now();
             chrono::duration<float> deltaTime = currentTime - lastTime;
             lastTime = currentTime;
@@ -473,14 +526,15 @@ void simulator(
             inputEvents.clear();
             bus.drainTo(inputEvents);
             consist.update(dt);
+			driver->simulate(inputEvents, dt);
 
             for (auto& t : consist.cars) {
-                t->sim(&inputEvents, (double)dt);
+                t->sim(&inputEvents, dt);
             }
 
             simSpeed = dt;
-            tunnels.simulate((float)dt * findActiveHead(consist.cars).speed * METER_TO_PX);
-
+            tunnels.simulate(dt * findActiveHead(consist.cars).speed * METER_TO_PX * DRAW_SCALE + consist.offset - lastOffset);
+			lastOffset = consist.offset;
             auto target = currentTime + chrono::milliseconds(10);
             while (chrono::steady_clock::now() < target) {
                 this_thread::yield();
@@ -502,15 +556,15 @@ int main()
     sf::VideoMode desktop = sf::VideoMode::getDesktopMode();
     sf::RenderWindow window(desktop, "ASMS", sf::State::Fullscreen, settings);
     tgui::Gui gui{ window };
+
     Console console{ gui };
-	console.addCommand("test", [&](string args) {
-		console.log("Test command executed with arguments: " + args);
-	});
+	//console = [&](string msg, tgui::Color color) { console.log(msg, color); };
 
     ConsoleBuf coutBuf(console, std::cout);
     ConsoleBuf cerrBuf(console, std::cerr, true);
     ConsoleBuf clogBuf(console, std::clog);
     ConsoleBuf sfErrBuf(console, sf::err(), true);
+
 
     try {
 
@@ -524,19 +578,21 @@ int main()
         tunnelSet tunnels(&window, mg::emptyTex, activeMap);
         Consist consist;
 		consist.map = &activeMap;
-        consist.fixPosAtStart();
+        auto driver = make_shared<Driver>(tm);
 
         consist.createConsist<Ent_Train_E>(5, &window, tm);
+        consist.fixPosAtStart();
 
+		consist.addDriverToHead(driver);
 
         for (auto& t : consist.cars) {
-            t->setScale();
+            t->setScale(DRAW_SCALE);
         }
         for (int i = 0; i < consist.cars.size(); i++) {
             sf::Sprite sprite = consist.cars[i]->getSprite(0);
             sf::Vector2f spp (sprite.getLocalBounds().size.x * sprite.getScale().x, sprite.getLocalBounds().size.y * sprite.getScale().y);
             float posy = (window.getSize().y / 2 - spp.y / 2);
-            float posx = (float)i * spp.x - 130 * i;
+			float posx = consist.cars[i]->mmlength / 1000.f * METER_TO_PX * DRAW_SCALE * i;
             Vector2f pos(posx, posy);
             consist.cars[i]->setPos(pos);
             consist.cars[i]->updatePos();
@@ -547,9 +603,8 @@ int main()
         atomic<bool> renderFailed{ false };
 
         window.setActive(false);
-        jthread renderThread(renderingThread, &window, ref(consist), ref(tunnels), ref(running), ref(gui), ref(console), ref(renderFailed), ref(activeMap));
-        jthread simThread([&]() { simulator(consist, tunnels, bus, running, gui, console); });
-
+        jthread renderThread(renderingThread, &window, ref(consist), ref(tunnels), ref(running), ref(gui), ref(console), ref(renderFailed), ref(activeMap), ref(driver));
+        jthread simThread([&]() { simulator(consist, tunnels, bus, running, gui, console, driver); });
 
         while (window.isOpen()) {
             if (renderFailed.load()) {
@@ -583,15 +638,15 @@ int main()
                 }
                 else if (const auto* kp = ev->getIf<Event::KeyPressed>()) {
                     if (kp->code == sf::Keyboard::Key::Grave)console.toggle();
-					if (kp->code == sf::Keyboard::Key::M) activeMap.minimapEnabled = !activeMap.minimapEnabled;
-                    if (kp->code == sf::Keyboard::Key::N and activeMap.minimapEnabled) {
-                        activeMap.fullscreen = !activeMap.fullscreen;
-						activeMap.minimapCenter = { 0.f, 0.f };
-						activeMap.metersPerPixel = 10.f;
-                        activeMap.updateMinimapView();
-						activeMap.initMinimapView(window.getSize());
-                    }
                     if (!console.isVisible()) {
+                        if (kp->code == sf::Keyboard::Key::M) activeMap.minimapEnabled = !activeMap.minimapEnabled;
+                        if (kp->code == sf::Keyboard::Key::N and activeMap.minimapEnabled) {
+                            activeMap.fullscreen = !activeMap.fullscreen;
+                            activeMap.minimapCenter = { 0.f, 0.f };
+                            activeMap.metersPerPixel = 10.f;
+                            activeMap.updateMinimapView();
+                            activeMap.initMinimapView(window.getSize());
+                        }
                         MEvent m;
                         m.type = "KeyPressed";
                         m.sender = "window";
@@ -603,9 +658,21 @@ int main()
                         bus.emit(m);
                     }
                 }
+                else if (const auto* kp = ev->getIf<Event::KeyReleased>()) {
+                    if (console.isVisible()) continue;
+					MEvent m;
+					m.type = "KeyReleased";
+					m.sender = "window";
+					m.key = kp->code;
+					m.alt = kp->alt;
+					m.control = kp->control;
+					m.shift = kp->shift;
+					m.system = kp->system;
+					bus.emit(m);
+                }
 
             }
-            this_thread::sleep_for(chrono::milliseconds(10));
+            this_thread::sleep_for(chrono::milliseconds(30));
         }
 
         running.store(false);

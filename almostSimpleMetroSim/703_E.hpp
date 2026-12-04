@@ -414,7 +414,6 @@ protected:
     double P13_P33 = 0.0;
     double P13_P42 = 0.0;
 
-    // Helper method for inverse operation (x^-1)
     inline double inv(double val) const {
         return 1.0 / val;
     }
@@ -1029,8 +1028,6 @@ public:
     double wheelRadius = 0.39;
 	double frontBogieTraction = 0.0;
 	double rearBogieTraction = 0.0;
-    const float g = 9.81;
-    float defMass = 31700;
     double PneumaticPow = 1.2;
     double MaxBrakeDecel = 1.1;
    // int counter = 0;
@@ -1040,22 +1037,49 @@ public:
         double tractionForce = (frontBogieTraction + rearBogieTraction) * dirSign;
 
         double signV = (speed > 0) ? 1.0 : (speed < 0 ? -1.0 : 0.0);
-        double BrakeCP = std::pow(std::min(1.0, BrakeCylinderPressure / 2.7), PneumaticPow);
+
+        double bcpNom = 2.7 + 1.3 * WLR;
+        double BrakeCP = std::pow(std::clamp(BrakeCylinderPressure / bcpNom, 0.0, 1.0), PneumaticPow);
+
+        double gradeForce = -mass * g * std::sin(0);
+
+        double v = std::fabs(speed);          // м/с
+        double vk = v * 3.6;                   // км/год
+        double fac = std::clamp(0.5 * vk, 0.0, 1.0)
+            * (1.0 + std::clamp((2.0 - vk) / 2.0, 0.0, 1.0) * 0.5);
+
+        double maxBrake = mass * MaxBrakeDecel * BrakeCP;
+        double brakeForce = 0.0;
+
+        if (BrakeCP >= 0.02) {
+            if (v > 0.02) {
+                brakeForce = -signV * maxBrake * fac;
+                double stopF = v * mass / dt;
+                brakeForce = std::clamp(brakeForce, -stopF, stopF);
+            }
+            else {
+                double other = tractionForce + gradeForce;
+                if (std::fabs(other) <= maxBrake) {
+                    brakeForce = -other;
+                    netForce = 0.0;
+                    speed = 0.0;
+                    return;
+                }
+                brakeForce = -((other > 0) ? 1.0 : -1.0) * maxBrake;
+            }
+        }
+
+        //double BrakeCP = std::pow(std::min(1.0, BrakeCylinderPressure / 2.7), PneumaticPow);
 
         double brakeRamp = std::max(0.0, std::min(1.0, std::fabs(speed) / 0.3));
 
-        double brakeForce = 0.0;
-        if (BrakeCP >= 0.02) {
-            brakeForce = -signV * brakeRamp * (mass * MaxBrakeDecel) * BrakeCP;
-        }
+        //double brakeForce = 0.0;
 
         bool isLeadingByDrag = (speed > 0) ? (wagonId == 0) : (wagonId == wagonCount - 1);
 		bool isLastByDrag = (speed > 0) ? (wagonId == wagonCount - 1) : (wagonId == 0);
         double dragCoeff = isLeadingByDrag ? 5.4 : 0.44;
 		dragCoeff += isLastByDrag ? 1.8-0.44 : 0.0;
         double resistanceForce = -signV * (0.001 * mass * g + dragCoeff * speed * speed);
-
-        double gradeForce = -mass * g * std::sin(0);
 
         netForce = tractionForce + brakeForce + resistanceForce + gradeForce;
        // if (counter == 10) { forceHistory.push_back(netForce); counter = 0; }
@@ -1073,10 +1097,10 @@ public:
         DoorRL = 0 + 7,
         DoorRR = 1 + 7,
         Salon = 2 + 7,
-        Fdoor = 2 + 8,
-        DoorLL = 3 + 8,
-        DoorLR = 4 + 8,
-        Body = 5 + 8,
+        Fdoor = 2 + 8 - 10,
+        DoorLL = 3 + 8 - 10,
+        DoorLR = 4 + 8 - 10,
+        Body = 5 + 8 - 10,
     };
     enum class UISpriteSlot {
         Panel = 0,
@@ -1105,21 +1129,21 @@ public:
         KM = 1,
     };
 
-    Ent_Train_E(int id, RenderWindow* window, AssetManager& tm, bool isHead = false, bool reversed = false) : Ent_Train(id, window) {
-        this->isHead = isHead;
+    Ent_Train_E(int id, RenderWindow* window, AssetManager& tm, bool ishead = false, bool reversed = false) : Ent_Train(id, window, tm, 144, 794 - 731, 119, 43, 703, ishead, reversed) {
         using Tx = Texture&;
+
+        defMass = 31500;
+        mmlength = 19166;
 
         wireBus.addSwap(30, 31);
         wireBus.addSwap(3, 4);
-        wireBus.swapON = reversed;
-		this->reversed = reversed;
 
         InitResistances_81_703();
         relays.init();
 
-        ui.levers.reserve(8);
-        ui.gauges.reserve(8);
-        ui.buttons.reserve(16);
+        ui.levers.reserve(2);
+        ui.gauges.reserve(4);
+        ui.buttons.reserve(8);
         ui.switches.reserve(8);
 
         TrainLine = 8;
@@ -1142,36 +1166,36 @@ public:
         Tx Fdoor = tm.get<Texture>("textures\\wagons\\E\\door_front.png");
 
         auto& spl = spriteList;
-        spl.add(Sprite(wheelFF));
-        spl.add(Sprite(wheelFR));
-        spl.add(Sprite(wheelRF));
-        spl.add(Sprite(wheelRR));
-        spl.add(Sprite(bogeyFront));
-        spl.add(Sprite(bogeyRear));
-        spl.add(Sprite(couplerTex));
-        spl.add(Sprite(texDoorRL), animDrive(0, -50, 0.4f, animDrive::EaseType::Linear, true));
-        spl.add(Sprite(texDoorRR), animDrive(0, 50, 0.4f, animDrive::EaseType::Linear, true));
-        spl.add(Sprite(texSalon));
-        spl.add(Sprite(Fdoor));
-        spl.add(Sprite(texDoorLL), animDrive(0, -50, 0.4f, animDrive::EaseType::Linear, true));
-        spl.add(Sprite(texDoorLR), animDrive(0, 50, 0.4f, animDrive::EaseType::Linear, true));
-        spl.add(Sprite(texBody));
+        spl.addBottom(Sprite(wheelFF));
+        spl.addBottom(Sprite(wheelFR));
+        spl.addBottom(Sprite(wheelRF));
+        spl.addBottom(Sprite(wheelRR));
+        spl.addBottom(Sprite(bogeyFront));
+        spl.addBottom(Sprite(bogeyRear));
+        spl.addBottom(Sprite(couplerTex));
+        spl.addBottom(Sprite(texDoorRL), animDrive(0, -50, 0.4f, animDrive::EaseType::Linear, true));
+        spl.addBottom(Sprite(texDoorRR), animDrive(0, 50, 0.4f, animDrive::EaseType::Linear, true));
+        spl.addBottom(Sprite(texSalon));
+        spl.addTop(Sprite(Fdoor));
+        spl.addTop(Sprite(texDoorLL), animDrive(0, -50, 0.4f, animDrive::EaseType::Linear, true));
+        spl.addTop(Sprite(texDoorLR), animDrive(0, 50, 0.4f, animDrive::EaseType::Linear, true));
+        spl.addTop(Sprite(texBody));
 
 
         using S = SpriteSlot;
-        spl.sprites[S::wheelFF].sprite.setOrigin(Vector2f(115, 171));
-        spl.sprites[S::wheelFR].sprite.setOrigin(Vector2f(197, 171));
-        spl.sprites[S::wheelRF].sprite.setOrigin(Vector2f(596, 171));
-        spl.sprites[S::wheelRR].sprite.setOrigin(Vector2f(678, 171));
-        spl.sprites[S::wheelFF].relPos = Vector2f(115 * 2, 171 * 2);
-        spl.sprites[S::wheelFR].relPos = Vector2f(197 * 2, 171 * 2);
-        spl.sprites[S::wheelRF].relPos = Vector2f(596 * 2, 171 * 2);
-        spl.sprites[S::wheelRR].relPos = Vector2f(678 * 2, 171 * 2);
+        spl.bottomSprites[S::wheelFF].sprite.setOrigin(Vector2f(115, 171));
+        spl.bottomSprites[S::wheelFR].sprite.setOrigin(Vector2f(197, 171));
+        spl.bottomSprites[S::wheelRF].sprite.setOrigin(Vector2f(596, 171));
+        spl.bottomSprites[S::wheelRR].sprite.setOrigin(Vector2f(678, 171));
+        spl.bottomSprites[S::wheelFF].relPos = Vector2f(115 * 2, 171 * 2);
+        spl.bottomSprites[S::wheelFR].relPos = Vector2f(197 * 2, 171 * 2);
+        spl.bottomSprites[S::wheelRF].relPos = Vector2f(596 * 2, 171 * 2);
+        spl.bottomSprites[S::wheelRR].relPos = Vector2f(678 * 2, 171 * 2);
 
-        spl.sprites[S::wheelFF].sprite.setRotation(-degrees(rand() % 360));
-        spl.sprites[S::wheelFR].sprite.setRotation(-degrees(rand() % 360));
-        spl.sprites[S::wheelRF].sprite.setRotation(-degrees(rand() % 360));
-        spl.sprites[S::wheelRR].sprite.setRotation(-degrees(rand() % 360));
+        spl.bottomSprites[S::wheelFF].sprite.setRotation(-degrees(rand() % 360));
+        spl.bottomSprites[S::wheelFR].sprite.setRotation(-degrees(rand() % 360));
+        spl.bottomSprites[S::wheelRF].sprite.setRotation(-degrees(rand() % 360));
+        spl.bottomSprites[S::wheelRR].sprite.setRotation(-degrees(rand() % 360));
 
         Font& font = tm.get<Font>("fonts/consolas.ttf");
 
@@ -1196,10 +1220,10 @@ public:
         Tx BCPneedle = tm.get<Texture>("textures\\wagons\\E\\interface\\preassure_small_arrow.png");
         Tx RRPligt = tm.get<Texture>("textures\\wagons\\E\\interface\\RRP_Light.png");
         Tx GRPligt = tm.get<Texture>("textures\\wagons\\E\\interface\\GRP_Light.png");
-        Tx ComprSwitchON = tm.get<Texture>("textures\\wagons\\E\\interface\\left_switch_on.png");
+        Tx ComprSwitchON = tm.get<Texture>("textures\\wagons\\E\\interface\\middle_switch_off.png");
         Tx ComprSwitchOFF = tm.get<Texture>("textures\\wagons\\E\\interface\\left_switch_off.png");
         Tx RRKSwitchON = tm.get<Texture>("textures\\wagons\\E\\interface\\middle_switch_on.png");
-        Tx RRKSwitchOFF = tm.get<Texture>("textures\\wagons\\E\\interface\\middle_switch_off.png");
+        Tx RRKSwitchOFF = tm.get<Texture>("textures\\wagons\\E\\interface\\left_switch_on.png");
         Sprite pSpr(texPanel);
         pSpr.setScale(Vector2f(0.5f, 0.5f));
         pSpr.setPosition(Vector2f(760, 680));
@@ -1358,23 +1382,26 @@ public:
             Vector2f(pPos.x + 354 / 2, pPos.y + 589 / 2),
             font, "VUD", window,
             [this]() {
-                switches.KU12 = ui.switches[2].isTicked();
+                 switches.KU12 = ui.switches[2].isTicked();
             },
             mg::emptyTex, RRKSwitchON, RRKSwitchOFF
         );
         keyListener.bind(Keyboard::Key::W, [this]() {
+            if(!ids()) return;
             int& pos = KV.pos;
             pos += 1;
             if (pos > 3) pos = 3;
             ui.levers[(int)LeverSlot::KV].startUpdatePos(pos + 3);
             });
         keyListener.bind(Keyboard::Key::S, [this]() {
+            if(!ids()) return;
             int& pos = KV.pos;
             pos -= 1;
             if (pos < -3) pos = -3;
             ui.levers[(int)LeverSlot::KV].startUpdatePos(pos + 3);
             });
         keyListener.bind(Keyboard::Key::Q, [this]() {
+            if(!ids()) return;
             int pos = (int)KV.reverserPos;
             pos -= 1;
             if (pos < -1) pos = -1;
@@ -1382,6 +1409,7 @@ public:
             ui.levers[1].startUpdatePos(pos + 1);
             });
         keyListener.bind(Keyboard::Key::E, [this]() {
+            if(!ids()) return;
             int pos = (int)KV.reverserPos;
             pos += 1;
             if (pos > 1) pos = 1;
@@ -1389,40 +1417,47 @@ public:
             ui.levers[1].startUpdatePos(pos + 1);
             });
         keyListener.bind(Keyboard::Key::Z, [this]() {
+            if(!ids()) return;
             KV.RCUreverserON = true;
             ui.levers[2].startUpdatePos((int)KV.RCUreverserON);
             });
         keyListener.bind(Keyboard::Key::X, [this]() {
+            if(!ids()) return;
             KV.RCUreverserON = false;
             ui.levers[2].startUpdatePos((int)KV.RCUreverserON);
             });
         keyListener.bind(Keyboard::Key::C, [this]() {
+            if(!ids()) return;
             if (KV.RCUreverserIn) return;
             KV.reverserIn = !KV.reverserIn;
             ui.levers[1].handleDrawn = KV.reverserIn;
             });
         keyListener.bind(Keyboard::Key::V, [this]() {
+            if(!ids()) return;
             if (KV.reverserIn) return;
             KV.RCUreverserIn = !KV.RCUreverserIn;
             ui.levers[2].handleDrawn = KV.RCUreverserIn;
             });
         ui.levers[2].handleDrawn = false;
         keyListener.bind(Keyboard::Key::T, [this]() {
+            if(!ids()) return;
             doorsClosed = !doorsClosed;
             if (doorsClosed) { LdoorsOpen = false; RdoorsOpen = false; }
             ui.switches[(int)SwitchSlot::VUD].tick();
             });
         keyListener.bind(Keyboard::Key::A, [this]() {
+            if(!ids()) return;
             if (!doorsClosed) LdoorsOpen = true;
             });
         keyListener.bind(Keyboard::Key::D, [this]() {
+            if(!ids()) return;
             if (!doorsClosed) RdoorsOpen = true;
             });
         keyListener.bind(Keyboard::Key::I, [this]() {
-            spriteList.sprites[SpriteSlot::Body].ToggleVisible();
-            spriteList.sprites[SpriteSlot::DoorLL].ToggleVisible();
-            spriteList.sprites[SpriteSlot::DoorLR].ToggleVisible();
-            spriteList.sprites[SpriteSlot::Fdoor].ToggleVisible();
+            spriteList.topSprites[SpriteSlot::Body].ToggleVisible();
+            spriteList.topSprites[SpriteSlot::DoorLL].ToggleVisible();
+            spriteList.topSprites[SpriteSlot::DoorLR].ToggleVisible();
+            spriteList.topSprites[SpriteSlot::Fdoor].ToggleVisible();
             });
 
     }
@@ -1501,12 +1536,6 @@ public:
     bool V1;
     float BattaryV = 65;
 
-    void drawBase() override {
-        for (auto& s : spriteList.sprites) {
-            window->draw(s.sprite);
-        }
-        //updateRelaysDebug(relays);
-    }
     void simElectricAll(double dt) {
 
         bool BO = fmin(1.0, (double)((BattaryV > 55) * (switches.VB) + wInput[9])); 
@@ -1910,16 +1939,25 @@ public:
 
         if (kran334Pos == 1) {
             if (switches.TLDisconnect or reservoir > TrainLine) {
-                equalizePressure(dt, reservoir, ReservoirPressure_dPdT, TrainLine, 1, DBL_MAX, NULL, 2);
-                if (switches.BLDisconnect) equalizePressure(dt, BrakeLine, BrakeLinePressure_dPdT, TrainLine, prs, DBL_MAX, NULL, 2);
+                equalizePressure(dt, reservoir, ReservoirPressure_dPdT, TrainLine, 1, DBL_MAX, false, 2);
+                if (switches.BLDisconnect)
+                    equalizePressure(dt, BrakeLine, BrakeLinePressure_dPdT, TrainLine, prs, DBL_MAX, false, 2);
             }
         }
-        else if (kran334Pos == 2) if (switches.TLDisconnect or reservoir > (TrainToBrakeReducedPressure * 1.05)) equalizePressure(dt, reservoir, ReservoirPressure_dPdT, TrainToBrakeReducedPressure, 0.55, DBL_MAX, NULL, 2);
-        else if (kran334Pos == 3) equalizePressure(dt, reservoir, ReservoirPressure_dPdT, 0, 0.001);
-        else if (kran334Pos == 4) equalizePressure(dt, reservoir, ReservoirPressure_dPdT, 0, 0.55, DBL_MAX, NULL, 2);
+        else if (kran334Pos == 2) {
+            if (switches.TLDisconnect or reservoir > TrainToBrakeReducedPressure * 1.05)
+                equalizePressure(dt, reservoir, ReservoirPressure_dPdT, TrainToBrakeReducedPressure * 1.05, 0.55, DBL_MAX, false, 2);
+        }
+        else if (kran334Pos == 3) {
+            equalizePressure(dt, reservoir, ReservoirPressure_dPdT, 0, 0.001);
+        }
+        else if (kran334Pos == 4) {
+            equalizePressure(dt, reservoir, ReservoirPressure_dPdT, 0, 0.55, DBL_MAX, false, 2);
+        }
         else if (kran334Pos == 5) {
             equalizePressure(dt, reservoir, ReservoirPressure_dPdT, 0, 1);
-            equalizePressure(dt, BrakeLine, BrakeLinePressure_dPdT, 0, prs, DBL_MAX, NULL, 2);
+            if (switches.BLDisconnect)
+                equalizePressure(dt, BrakeLine, BrakeLinePressure_dPdT, 0, prs, DBL_MAX, false, 2);
         }
 
         if (switches.BLDisconnect and (switches.TLDisconnect or reservoir < BrakeLine)) {
@@ -1937,7 +1975,7 @@ public:
         Crane_dPdT = ReservoirPressure_dPdT;
 
         leak = 0;
-        int Leak = 0;
+        double Leak = 0;
         OldBrakeLinePressure = BrakeLine;
         if (EmergencyValve) {
             double leakst = 1.1 * wagonCount * clamp(BrakeLine / 4, 0.0, 1.0);
@@ -2213,12 +2251,8 @@ public:
     double Ishunt13 = 0;
     double Ishunt24 = 0;
     double IRT2;
-    int PassCount = 0;
+
     vector<MEvent> simulate(vector<MEvent>* input, float dt) override {
-        if (isHead && input) keyListener.process(*input);
-
-        mass = defMass + PassCount * 70;
-
         auto& spl = spriteList;
         //auto& W = WireIndex;
         //cout<<KS
@@ -2231,8 +2265,8 @@ public:
 
         RheostatController.sim(dt);
         PositionSwitch.sim(dt);
-        for(int i = 0; i < 15; i++) {
-            dk108d_sim(dt/15);
+        for (int i = 0; i < 15; i++) {
+            dk108d_sim(dt / 15);
         }
         updateMovement(dt);
         //cout << relays.LK1.value << endl;
@@ -2244,17 +2278,15 @@ public:
         //wheel3 center 171 198
         //wheel3 center 171 116
 
-        buttons.process();
-
         using S = SpriteSlot;
-        double WrotationRate = (speed * METER_TO_PX * 180.0) / (M_PI * ((171.0 - 153.0) * spl.sprites[S::wheelFF].sprite.getScale().x));
+        double WrotationRate = (speed * METER_TO_PX * 180.0) / (M_PI * ((697.0 - 662.0) / 2.0 * spl.bottomSprites[S::wheelFF].sprite.getScale().x));
         //double WrotationRate = (speed * METER_TO_PX * 180.0) / (M_PI * (171.0 - 153.0));
 
         double deltaAngle = WrotationRate * dt;
-        spl.sprites[S::wheelFF].sprite.setRotation(-degrees(deltaAngle) + spl.sprites[S::wheelFF].sprite.getRotation());
-        spl.sprites[S::wheelFR].sprite.setRotation(-degrees(deltaAngle) + spl.sprites[S::wheelFR].sprite.getRotation());
-        spl.sprites[S::wheelRF].sprite.setRotation(-degrees(deltaAngle) + spl.sprites[S::wheelRF].sprite.getRotation());
-        spl.sprites[S::wheelRR].sprite.setRotation(-degrees(deltaAngle) + spl.sprites[S::wheelRR].sprite.getRotation());
+        spl.bottomSprites[S::wheelFF].sprite.rotate(-degrees(deltaAngle));
+        spl.bottomSprites[S::wheelFR].sprite.rotate(-degrees(deltaAngle));
+        spl.bottomSprites[S::wheelRF].sprite.rotate(-degrees(deltaAngle));
+        spl.bottomSprites[S::wheelRR].sprite.rotate(-degrees(deltaAngle));
 
         using U = UISpriteSlot;
         if (isHead) {
@@ -2262,19 +2294,18 @@ public:
             if (KV.reverserPos == KV::Direction::None) {
                 ui.levers[1].pos = 1;
             }
-             KV.pos = ui.levers[0].pos - 3;
+            KV.pos = ui.levers[0].pos - 3;
             KV.reverserPos = static_cast<KV::Direction>(ui.levers[1].pos - 1);
             KV.RCUreverserON = ui.levers[2].pos != 0;
 
         }
 
-        spriteList.sprites[S::DoorRL].updateAnim(dt, RdoorsOpen);
-        spriteList.sprites[S::DoorRR].updateAnim(dt, RdoorsOpen);
-        spriteList.sprites[S::DoorLL].updateAnim(dt, LdoorsOpen);
-        spriteList.sprites[S::DoorLR].updateAnim(dt, LdoorsOpen);
+        buttons.process();
 
-
-        spl.updatePositions(pos);
+        spriteList.bottomSprites[S::DoorRL].updateAnim(dt, RdoorsOpen);
+        spriteList.bottomSprites[S::DoorRR].updateAnim(dt, RdoorsOpen);
+        spriteList.topSprites[S::DoorLL].updateAnim(dt, LdoorsOpen);
+        spriteList.topSprites[S::DoorLR].updateAnim(dt, LdoorsOpen);
 
         Ent_Train::simulate(input, dt);
 

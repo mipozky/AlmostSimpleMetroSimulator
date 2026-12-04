@@ -67,7 +67,135 @@ struct animDrive {
     }
 };
 
-class Ent_Train : public mg::DrawBase
+struct fSprite {
+    Sprite    sprite;
+    Vector2f  relPos;
+    animDrive anim;
+
+    explicit fSprite(const Sprite& spr) : sprite(spr), relPos(spr.getPosition()) {}
+    explicit fSprite() : sprite(mg::emptyTex), relPos(0.f, 0.f), anim() {}
+
+    void setSprite(const Sprite& spr) {
+        sprite = spr;
+        relPos = spr.getPosition();
+    }
+
+	void setPosition(Vector2f pos) {
+		sprite.setPosition(pos + relPos);
+	}
+
+    Vector2f getPosition() {
+        return sprite.getPosition() - relPos;
+    }
+
+    void updateAnim(float dt, bool forward = true) {
+        if (forward) anim.stepForward(dt);
+        else         anim.stepBackward(dt);
+        relPos.x = anim.RelcurPos;
+    }
+    void Hide() {
+        sprite.setColor(Color(255, 255, 255, 0));
+    }
+    void Show() {
+        sprite.setColor(Color(255, 255, 255, 255));
+    }
+    void ToggleVisible() {
+        if (sprite.getColor() == Color(255, 255, 255, 0)) Show();
+        else Hide();
+    }
+    void SetVisible(bool visible) { if (visible) Show(); else Hide(); }
+};
+struct KeyListener {
+    vector<pair<sf::Keyboard::Key, function<void()>>> PressBindings;
+    vector<pair<sf::Keyboard::Key, function<void()>>> ReleaseBindings;
+    void bind(sf::Keyboard::Key key, function<void()> fn, bool onPress = true) {
+        if (onPress) {
+            PressBindings.push_back({key, move(fn)});
+        }
+        else {
+            ReleaseBindings.push_back({key, move(fn)});
+        }
+    }
+
+    void process(const vector<MEvent>& input) const {
+        for (const auto& m : input) {
+            if (m.type == "KeyPressed") {
+                auto it = find_if(PressBindings.begin(), PressBindings.end(), [&m](const auto& binding) {
+                    return binding.first == m.key;
+                });
+                if (it != PressBindings.end()) it->second();
+            }
+            else if (m.type == "KeyReleased") {
+                auto it = find_if(ReleaseBindings.begin(), ReleaseBindings.end(), [&m](const auto& binding) {
+                    return binding.first == m.key;
+                });
+                if (it != ReleaseBindings.end()) it->second();
+            }
+        }
+    }
+};
+struct Driver {
+    Driver(AssetManager& tm) {
+        keyListener.bind(Keyboard::Key::A, [this]() {if(state!=Seated) state = WalkingLeft;});
+        keyListener.bind(Keyboard::Key::A, [this]() {if(state!=Seated) state = Standing;}, false);
+        keyListener.bind(Keyboard::Key::D, [this]() {if(state!=Seated) state = WalkingRight;});
+        keyListener.bind(Keyboard::Key::D, [this]() {if(state!=Seated) state = Standing;}, false);
+
+		seated.setSprite(Sprite(tm.get<Texture>("textures\\driverSkins\\driver_1_siting.png")));
+		standing.setSprite(Sprite(tm.get<Texture>("textures\\driverSkins\\driver_1_standing.png")));
+		walking.setSprite(Sprite(tm.get<Texture>("textures\\driverSkins\\driver_1_walking.png")));
+		seated.sprite.setOrigin(Vector2f(11, 41));
+        standing.sprite.setOrigin(Vector2f(standing.sprite.getTexture().getSize().x / 2, standing.sprite.getTexture().getSize().y));
+		walking.sprite.setOrigin(Vector2f(walking.sprite.getTexture().getSize().x / 2, walking.sprite.getTexture().getSize().y));
+		seated.sprite.setScale(Vector2f(DRAW_SCALE, DRAW_SCALE));
+        standing.sprite.setScale(Vector2f(DRAW_SCALE, DRAW_SCALE));
+        walking.sprite.setScale(Vector2f(DRAW_SCALE, DRAW_SCALE));
+
+    }
+	void simulate(const std::vector<MEvent>& input, float dt) {
+		keyListener.process(input);
+        if (state == WalkingLeft) {
+            localPos -= 1.3 * dt * METER_TO_PX;
+			walking.sprite.setScale(Vector2f(DRAW_SCALE, DRAW_SCALE));
+            standing.sprite.setScale(Vector2f(DRAW_SCALE, DRAW_SCALE));
+        }
+        if (state == WalkingRight) {
+            localPos += 1.3 * dt * METER_TO_PX;
+			walking.sprite.setScale(Vector2f(-DRAW_SCALE, DRAW_SCALE));
+            standing.sprite.setScale(Vector2f(-DRAW_SCALE, DRAW_SCALE));
+        }
+	}
+    void draw(RenderWindow* window) {
+        switch (state) {
+        case Seated: window->draw(seated.sprite); break;
+        case Standing: window->draw(standing.sprite); break;
+        case WalkingLeft: case WalkingRight: window->draw(walking.sprite); break;
+        }
+    }
+	void setSeatPosition(Vector2f pos) {
+		seatPos = pos;
+	}
+    void updatePos() {
+        Vector2f p = carPos + Vector2f(localPos * DRAW_SCALE, floorHeight * DRAW_SCALE);
+        standing.sprite.setPosition(p);
+        walking.sprite.setPosition(p);
+		seated.sprite.setPosition(seatPos * DRAW_SCALE + carPos);
+    }
+	Vector2f carPos;
+	Vector2f seatPos;
+	int floorHeight = 0;
+	void sit() { state = Seated; }
+	KeyListener keyListener;
+	enum State { Seated, Standing, WalkingLeft, WalkingRight } state = Seated;
+    float localPos = 0.0f;
+    fSprite seated;
+    fSprite standing;
+    fSprite walking;
+	bool running = 0;
+
+};
+
+class Ent_Train
 {
 protected:
     class UI {
@@ -135,47 +263,8 @@ protected:
             // quickLog("drawn gauges");
         }
     };
-    struct KeyListener {
-        unordered_map<sf::Keyboard::Key, std::function<void()>> bindings;
-        unordered_map<sf::Keyboard::Key, bool> pressedKeys;
-        void bind(sf::Keyboard::Key key, std::function<void()> fn) {
-            bindings[key] = std::move(fn);
-            pressedKeys[key] = false;
-        }
-
-        void process(const std::vector<MEvent>& input) const {
-            for (const auto& m : input) {
-                if (m.sender != "window" || m.type != "KeyPressed") continue;
-                auto it = bindings.find(m.key);
-                if (it != bindings.end()) it->second();
-            }
-        }
-    };
     KeyListener keyListener;
-    struct fSprite {
-        Sprite    sprite;
-        Vector2f  relPos;
-        animDrive anim;
 
-        explicit fSprite(const Sprite& spr) : sprite(spr), relPos(spr.getPosition()) {}
-
-        void updateAnim(float dt, bool forward = true) {
-            if (forward) anim.stepForward(dt);
-            else         anim.stepBackward(dt);
-            relPos.x = anim.RelcurPos;
-        }
-        void Hide() {
-            sprite.setColor(Color(255, 255, 255, 0));
-        }
-        void Show() {
-            sprite.setColor(Color(255, 255, 255, 255));
-        }
-        void ToggleVisible() {
-            if (sprite.getColor() == Color(255, 255, 255, 0)) Show();
-            else Hide();
-        }
-        void SetVisible(bool visible) { if (visible) Show(); else Hide(); }
-    };
     struct wireBus {
 
         array<float, 32> local{};
@@ -225,17 +314,31 @@ protected:
     RenderWindow* window;
     wireBus wireBus;
 
-
-
-    void drawBase() override {
-        for (auto& s : spriteList.sprites) {
-            window->draw(s.sprite);
-        }
-    }
+    const float g = 9.81;
+    float defMass = 1000;
+	float floorHeight = 0;
+    int PassCount = 0;
 
     virtual vector<MEvent> simulate(vector<MEvent>* input, float dt) {
+        if (activeDriver) {
+			activeDriver->updatePos();
+            keyListener.process(*input);
+			if (activeDriver->localPos > carIntStart + carIntLength) activeDriver->localPos = carIntStart + carIntLength;
+            if (activeDriver->localPos < carIntStart) activeDriver->localPos = carIntStart;
+        }
+
+        mass = defMass + PassCount * 70;
+
+        auto& spl = spriteList;
+        //spl.updatePositions(pos + Vector2f(activeDriver ? activeDriver->state != Driver::State::Seated ? activeDriver->localPos * DRAW_SCALE : 0 : 0, 0));
+
         return {};
     }
+
+    bool ids() {
+        return activeDriver && activeDriver->state == Driver::Seated;
+    }
+
     float movedDistance = 0.0f;
     bool distanceTaken = false;
 
@@ -252,6 +355,16 @@ protected:
     };
     
 public:
+    void drawLow() {
+        for (auto& s : spriteList.bottomSprites) {
+            window->draw(s.sprite);
+        }
+    }
+    void drawHigh() {
+        for (auto& s : spriteList.topSprites) {
+            window->draw(s.sprite);
+        }
+    }
     int mmlength = 20000;
     ALSFreq alsFreq = 0;
     int signSpeedLimit = 0;
@@ -270,20 +383,30 @@ public:
     float main750v = 0;
     UI ui;
     struct SpriteList {
-        vector<fSprite> sprites;
+        vector<fSprite> topSprites;
+        vector<fSprite> bottomSprites;
 
-        void add(const Sprite& spr) { sprites.emplace_back(spr); }
-        void add(const Sprite& spr, animDrive anim) {
-            sprites.emplace_back(spr);
-            sprites.back().anim = anim;
+        void addTop(const Sprite& spr) { topSprites.emplace_back(spr); }
+        void addBottom(const Sprite& spr) { bottomSprites.emplace_back(spr); }
+        void addTop(const Sprite& spr, animDrive anim) {
+            topSprites.emplace_back(spr);
+            topSprites.back().anim = anim;
+        }
+        void addBottom(const Sprite& spr, animDrive anim) {
+            bottomSprites.emplace_back(spr);
+            bottomSprites.back().anim = anim;
         }
 
         void updatePositions(Vector2f wagPos) {
-            for (auto& s : sprites)
+            for (auto& s : topSprites)
+                s.sprite.setPosition(s.relPos + wagPos);
+            for (auto& s : bottomSprites)
                 s.sprite.setPosition(s.relPos + wagPos);
         }
         void applyScale(Vector2f sc) {
-            for (auto& s : sprites)
+            for (auto& s : topSprites)
+                s.sprite.setScale(sc);
+            for (auto& s : bottomSprites)
                 s.sprite.setScale(sc);
         }
     };
@@ -295,40 +418,61 @@ public:
     float takeMovedDistance() { distanceTaken = !distanceTaken; return movedDistance; }
     bool isHead = false;
     vector<MEvent> events;
-
-    Ent_Train(int id, sf::RenderWindow* window) {
+	shared_ptr<Driver> activeDriver;
+	void addDriver(shared_ptr<Driver> driver) {
+		activeDriver = driver;
+		activeDriver->carPos = pos;
+		activeDriver->floorHeight = floorHeight;
+		activeDriver->setSeatPosition(Vector2f(driverSeatPos, driverSeatHeight));
+		isHead = true;
+	}
+	void removeDriver() {
+		activeDriver = nullptr;
+		isHead = false;
+	}
+    Ent_Train(int id, RenderWindow* window, AssetManager& tm, int floorHeight, int driverSeatPos, int driverSeatHeight,int intStart, int intLen, bool ishead = false, bool reversed = false) {
         entityId = id;
+        wireBus.swapON = reversed;
+        this->reversed = reversed;
+        this->isHead = ishead;
         this->window = window;
+		this->floorHeight = floorHeight;
+		this->driverSeatPos = driverSeatPos;
+		this->driverSeatHeight = driverSeatHeight;
+		carIntStart = intStart;
+		carIntLength = intLen;
+		keyListener.bind(sf::Keyboard::Key::P, [this]() { driverToggleSitting(); });
     }
 
-    Vector2f getPos() { return pos; }
-    int      getId() { return entityId; }
-    int      getSpriteCount() { return (int)spriteList.sprites.size(); }
-
-    Sprite& getSprite(int id) { return spriteList.sprites[id].sprite; }
+    Sprite& getSprite(int id) { return spriteList.bottomSprites[id].sprite; }
 
     array<float, 32> sendWires() { return wireBus.local; }
     void            setWires(array<float, 32> wires) { wireBus.train = wires; }
 
+    float texPxPerM = 37.87f;
     void setScale(float coef = 1) {
-        scale.x = scale.y = mmlength * coef / 10000.0f;
-        for (auto& s : spriteList.sprites) s.sprite.setScale(scale);
+        scale.x = scale.y = (METER_TO_PX / texPxPerM) * coef;
+        for (auto& s : spriteList.topSprites) s.sprite.setScale(scale);
+        for (auto& s : spriteList.bottomSprites) s.sprite.setScale(scale);
     }
 
     void updatePos() {
-        for (auto& s : spriteList.sprites) s.sprite.setPosition(s.relPos + pos);
+		if (activeDriver) activeDriver->updatePos();
+        for (auto& s : spriteList.topSprites) s.sprite.setPosition(s.relPos + pos);
+        for (auto& s : spriteList.bottomSprites) s.sprite.setPosition(s.relPos + pos);
     }
 
     void setPos(Vector2f newPos) {
         pos = newPos;
+        if (activeDriver) activeDriver->carPos = pos;
         updatePos();
     }
+	Vector2f getPos() { return pos; }
 
     vector<MEvent> getSentMev() { return events; }
 
     void sim(vector<MEvent>* input, float dt) {
 
-        if (distanceTaken) movedDistance = 0.0f;
         vector<MEvent> res = simulate(input, dt);
         events.assign(res.begin(), res.end());
     }
@@ -339,9 +483,10 @@ public:
     }
     void drawui() {
         if (!isHead) return;
+        if (activeDriver->state != Driver::State::Seated) return;
         ui.draw(window);
     }
-	float w1t1pos = 0.0f, w2t1pos = 0.0f, w1t2pos = 0.0f, w2t2pos = 0.0f;
+	//float w1t1pos = 0.0f, w2t1pos = 0.0f, w1t2pos = 0.0f, w2t2pos = 0.0f;
     double TrainLine = 0;
     double BrakeLine = 0;
     bool TrainLineOpen = 0;
@@ -350,21 +495,36 @@ public:
 	bool reversed = false;
 	int wagonId = 0;
 	double netForce = 0.0;
-	double mass = 0.0;
+	double mass = 1.0;
     int capacity = 0;
-    //vector <double> forceHistory;
-    
+    void driverToggleSitting() {
+		if (!activeDriver) return;
+		if (activeDriver->state != Driver::State::Seated) {
+			if (abs(driverSeatPos - activeDriver->localPos) < 1 * METER_TO_PX) {
+                activeDriver->state = Driver::State::Seated;
+            }
+		}
+        else {
+			activeDriver->localPos = driverSeatPos;
+            activeDriver->state = Driver::State::Standing;
+        }
+    }
+    int carIntStart = 0.0f;
+	int carIntLength = 0.0f;
 protected:
+    int driverSeatPos = 0.0f;
+    int driverSeatHeight = 0.0f;
+
     struct relay {
         bool   normallyClosed = false;
+        bool   pneumatic = false;
+        bool   hasChangeTime = false;
+        bool value = 0;
         double closeTime = 0.050;
         double openTime = 0.050;
-        bool   pneumatic = false;
         double Time = 0.0;
-        bool   hasChangeTime = false;
         double ChangeTime = 0.0;
         double Value = 0.0;
-        bool value = 0;
         double TargetValue = 0.0; 
         double Blocked = 0.0;
 

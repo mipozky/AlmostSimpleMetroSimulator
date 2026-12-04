@@ -1,4 +1,8 @@
 #pragma once
+
+#define METER_TO_PX 37.87f //32.11
+#define DRAW_SCALE 2.0f
+
 #include <iostream>
 #include <SFML/Audio.hpp>
 #include <SFML/Graphics.hpp>
