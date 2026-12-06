@@ -49,3 +49,4 @@ FileName.cpp
 *.dwo
 
 *.py
+*.amr

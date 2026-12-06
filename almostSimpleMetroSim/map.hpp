@@ -113,6 +113,7 @@ struct Map {
     vector<Signal> signals;
     AssetManager& tm;
 	unordered_map<string, tunnelType> tunnelTexs; 
+	int switchVersion = 0;
 
     explicit Map(AssetManager& tm) : tm(tm) {}
 
@@ -223,7 +224,6 @@ struct Map {
 
     void minimapProcessMBPress(Event ev, RenderWindow& window) {
         if (!minimapEnabled) return;
-
         auto pressed = ev.getIf<Event::MouseButtonPressed>();
         auto released = ev.getIf<Event::MouseButtonReleased>();
 
@@ -241,6 +241,7 @@ struct Map {
                 if (dist <= 5.f * metersPerPixel) {
                     n.state = (n.state == Node::STRAIGHT) ? Node::DIVERGING : Node::STRAIGHT;
                     buildMinimapLines();
+                    switchVersion++;
                     break;
                 }
             }

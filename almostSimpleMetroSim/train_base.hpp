@@ -486,7 +486,6 @@ public:
         if (activeDriver->state != Driver::State::Seated) return;
         ui.draw(window);
     }
-	//float w1t1pos = 0.0f, w2t1pos = 0.0f, w1t2pos = 0.0f, w2t2pos = 0.0f;
     double TrainLine = 0;
     double BrakeLine = 0;
     bool TrainLineOpen = 0;

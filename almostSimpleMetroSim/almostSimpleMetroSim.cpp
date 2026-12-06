@@ -247,8 +247,10 @@ struct Consist {
 		head.addDriver(driver);
 	}
 
-	void fixPosAtStart() {
-		advance(headPos, cars.size() * cars[0]->mmlength / 1000.0f);
+	float fixPosAtStart() {
+        float ret =  cars.size()* cars[0]->mmlength / 1000.0f;
+		advance(headPos, ret);
+		return ret;
 	}
 
 	void drawPointAtHead(RenderWindow& window) {
@@ -347,7 +349,6 @@ struct Consist {
                 t->removeDriver();
                 float ofs = prevCar->mmlength / 1000.0f * METER_TO_PX * DRAW_SCALE;
                 moveAllSprites(Vector2f(ofs, 0.f));
-                offset += ofs;
             }
             else if (driver->localPos >= carEnd and i + 1 < cars.size()) {
                 auto& nextCar = cars[i + 1];
@@ -356,7 +357,6 @@ struct Consist {
                 t->removeDriver();
                 float ofs = nextCar->mmlength / 1000.0f * METER_TO_PX * DRAW_SCALE;
                 moveAllSprites( -Vector2f(ofs , 0.f));
-                offset -= ofs;
             }
         }
     }
@@ -366,7 +366,6 @@ struct Consist {
 			t->setPos(t->getPos() + delta);
 		}
 	}
-	float offset = 0;
 
 	void update(float dT) {
         updateTrack(dT);
@@ -510,7 +509,6 @@ void simulator(
     shared_ptr<Driver> driver)
 {
     try {
-        float lastOffset = 0.f;
         vector<MEvent> inputEvents;
         inputEvents.reserve(64);
 
@@ -533,8 +531,7 @@ void simulator(
             }
 
             simSpeed = dt;
-            tunnels.simulate(dt * findActiveHead(consist.cars).speed * METER_TO_PX * DRAW_SCALE + consist.offset - lastOffset);
-			lastOffset = consist.offset;
+            tunnels.sync(consist.headPos.section, consist.headPos.progress, consist.headPos.forward, consist.cars[0]->getPos().x);
             auto target = currentTime + chrono::milliseconds(10);
             while (chrono::steady_clock::now() < target) {
                 this_thread::yield();
