@@ -427,7 +427,7 @@ void renderingThread(RenderWindow* window,
 )
 {
     Font font;
-    font.openFromFile("fonts\\consolas.ttf");
+    font.openFromFile("consolas.ttf");
     Text fpsCounter{ font };
     Text simQualityCounter{ font };
     fpsCounter.setCharacterSize(24);

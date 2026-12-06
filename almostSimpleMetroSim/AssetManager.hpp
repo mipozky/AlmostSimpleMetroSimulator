@@ -11,9 +11,10 @@ using namespace std;
 #include <unordered_map>
 #include <memory>
 #include <type_traits>
+#include <fstream>
 
 class AssetManager {
-    using loadFileType = std::variant<sf::Texture, sf::Image, sf::Shader, sf::SoundBuffer>;
+    using loadFileType = std::variant<sf::Texture, sf::SoundBuffer>;
     using openFileType = std::variant<sf::Font, std::unique_ptr<sf::Music>>;
 
     class loadFileAssetManager {
@@ -69,20 +70,22 @@ class AssetManager {
 
     loadFileAssetManager loadFileManager;
     openFileAssetManager openFileManager;
-
+    template <typename T>
+    string getSubfolder() {
+        if constexpr (is_same_v<T, sf::Font>) return "assets\\fonts\\";
+        else if constexpr (is_same_v<T, sf::Music> or is_same_v<T, sf::SoundBuffer>) return "assets\\sounds\\";
+        else return "assets\\textures\\";
+    }
 public:
+
     template <typename T>
     T& get(const std::string& path) {
+        string fullPath = getSubfolder<T>() + path;
         if constexpr (std::is_same_v<T, sf::Font> || std::is_same_v<T, sf::Music>) {
-            return openFileManager.get<T>(path);
+            return openFileManager.get<T>(fullPath);
         }
         else {
-            return loadFileManager.get<T>(path);
+            return loadFileManager.get<T>(fullPath);
         }
-    }
-
-    void forget(const std::string& path) {
-        loadFileManager.forget(path);
-        openFileManager.forget(path);
     }
 };

@@ -141,9 +141,9 @@ struct Driver {
         keyListener.bind(Keyboard::Key::D, [this]() {if(state!=Seated) state = WalkingRight;});
         keyListener.bind(Keyboard::Key::D, [this]() {if(state!=Seated) state = Standing;}, false);
 
-		seated.setSprite(Sprite(tm.get<Texture>("textures\\driverSkins\\driver_1_siting.png")));
-		standing.setSprite(Sprite(tm.get<Texture>("textures\\driverSkins\\driver_1_standing.png")));
-		walking.setSprite(Sprite(tm.get<Texture>("textures\\driverSkins\\driver_1_walking.png")));
+		seated.setSprite(Sprite(tm.get<Texture>("driverSkins\\driver_1_siting.png")));
+		standing.setSprite(Sprite(tm.get<Texture>("driverSkins\\driver_1_standing.png")));
+		walking.setSprite(Sprite(tm.get<Texture>("driverSkins\\driver_1_walking.png")));
 		seated.sprite.setOrigin(Vector2f(11, 41));
         standing.sprite.setOrigin(Vector2f(standing.sprite.getTexture().getSize().x / 2, standing.sprite.getTexture().getSize().y));
 		walking.sprite.setOrigin(Vector2f(walking.sprite.getTexture().getSize().x / 2, walking.sprite.getTexture().getSize().y));

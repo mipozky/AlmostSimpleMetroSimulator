@@ -1,8 +1,8 @@
 A 2
-T testStMid textures\tunnels\station_test_part1.png textures\tunnels\station_test_end.png textures\tunnels\station_test_part1.png
-T testStEnd textures\tunnels\station_test_end.png textures\tunnels\station_test_end.png textures\tunnels\station_test_part1.png
-T testStStart textures\tunnels\station_test_start.png textures\tunnels\station_test_end.png textures\tunnels\station_test_part1.png
-T test textures\tunnels\tunnel_text_main.png textures\tunnels\tunnel_test_end.png textures\tunnels\tunnel_test_switch.png
+T testStMid tunnels\station_test_part1.png tunnels\station_test_end.png tunnels\station_test_part1.png
+T testStEnd tunnels\station_test_end.png tunnels\station_test_end.png tunnels\station_test_part1.png
+T testStStart tunnels\station_test_start.png tunnels\station_test_end.png tunnels\station_test_part1.png
+T test tunnels\tunnel_text_main.png tunnels\tunnel_test_end.png tunnels\tunnel_test_switch.png
 N 0 -1 -1
 N 3 0 13
 N 1 -1 -1
