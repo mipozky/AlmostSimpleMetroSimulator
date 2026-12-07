@@ -29,7 +29,7 @@
     <ClInclude Include="703_E.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="includes.h">
+    <ClInclude Include="includes.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="MGraphics.hpp">

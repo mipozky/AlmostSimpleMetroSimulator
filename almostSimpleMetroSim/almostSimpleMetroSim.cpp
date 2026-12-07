@@ -11,7 +11,7 @@
 #include <TGui/TGui.hpp>
 #include <TGui/Backend/SFML-Graphics.hpp>
 #include "console.hpp"
-#include "includes.h"
+#include "includes.hpp"
 #include "AssetManager.hpp"
 #include "MGraphics.hpp"
 #include "mevent.hpp"
@@ -29,15 +29,16 @@ using namespace std;
 using namespace sf;
 
 //#define KOSTIL
+Console* console;
 
 float simSpeed = 1.f;
 
-void failureDraw(Console& console, tgui::Gui& gui, RenderWindow* window) {
+void failureDraw( tgui::Gui& gui, RenderWindow* window) {
     window->setActive(true);
-    console.log("Fail draw enabled");
+    console->log("Fail draw enabled");
     HWND hwnd = window->getNativeHandle();
     while (window->isOpen()) {
-        console.on();
+        console->on();
         if (GetAsyncKeyState(VK_LWIN) & 0x8000 || GetAsyncKeyState(VK_RWIN) & 0x8000)
             ShowWindow(hwnd, SW_MINIMIZE);
         while (const auto event = window->pollEvent()) {
@@ -45,7 +46,7 @@ void failureDraw(Console& console, tgui::Gui& gui, RenderWindow* window) {
             if (event->is<sf::Event::Closed>()) window->close();
         }
         window->clear({ 20, 0, 0 });
-        console.addBuffer();
+        console->addBuffer();
         gui.draw();
         window->display();
     }
@@ -420,14 +421,13 @@ void renderingThread(RenderWindow* window,
     tunnelSet& tunnels,
     atomic<bool>& running,
     tgui::Gui& gui,
-    Console& console,
     atomic<bool>& renderFailed,
 	Map& activeMap,
 	shared_ptr<Driver> driver
 )
 {
     Font font;
-    font.openFromFile("consolas.ttf");
+    font.openFromFile("fonts\\consolas.ttf");
     Text fpsCounter{ font };
     Text simQualityCounter{ font };
     fpsCounter.setCharacterSize(24);
@@ -467,7 +467,7 @@ void renderingThread(RenderWindow* window,
 
             if (GetAsyncKeyState(VK_LWIN) & 0x8000 || GetAsyncKeyState(VK_RWIN) & 0x8000)
                 ShowWindow(hwnd, SW_MINIMIZE);
-            console.addBuffer();
+            console->addBuffer();
             gui.draw();
             auto dt = chrono::duration_cast<chrono::seconds>(frameStart - lastFpsTime);
             if (dt.count() >= 1) {
@@ -505,7 +505,6 @@ void simulator(
     MEventBus& bus,
     atomic<bool>& running,
     tgui::Gui& gui,
-    Console& console,
     shared_ptr<Driver> driver)
 {
     try {
@@ -540,7 +539,7 @@ void simulator(
     }
     catch (const exception& e) {
         cerr << "Error in simulation: " << e.what() << "\n";
-        console.on();
+        console->on();
     }
 }
 int main()
@@ -553,14 +552,14 @@ int main()
     sf::VideoMode desktop = sf::VideoMode::getDesktopMode();
     sf::RenderWindow window(desktop, "ASMS", sf::State::Fullscreen, settings);
     tgui::Gui gui{ window };
-
-    Console console{ gui };
+	Console cnsl(gui);
+	console = &cnsl;
 	//console = [&](string msg, tgui::Color color) { console.log(msg, color); };
 
-    ConsoleBuf coutBuf(console, std::cout);
-    ConsoleBuf cerrBuf(console, std::cerr, true);
-    ConsoleBuf clogBuf(console, std::clog);
-    ConsoleBuf sfErrBuf(console, sf::err(), true);
+    ConsoleBuf coutBuf(cnsl, std::cout);
+    ConsoleBuf cerrBuf(cnsl, std::cerr, true);
+    ConsoleBuf clogBuf(cnsl, std::clog);
+    ConsoleBuf sfErrBuf(cnsl, sf::err(), true);
 
 
     try {
@@ -600,12 +599,12 @@ int main()
         atomic<bool> renderFailed{ false };
 
         window.setActive(false);
-        jthread renderThread(renderingThread, &window, ref(consist), ref(tunnels), ref(running), ref(gui), ref(console), ref(renderFailed), ref(activeMap), ref(driver));
-        jthread simThread([&]() { simulator(consist, tunnels, bus, running, gui, console, driver); });
+        jthread renderThread(renderingThread, &window, ref(consist), ref(tunnels), ref(running), ref(gui), ref(renderFailed), ref(activeMap), ref(driver));
+        jthread simThread([&]() { simulator(consist, tunnels, bus, running, gui, driver); });
 
         while (window.isOpen()) {
             if (renderFailed.load()) {
-                failureDraw(console, gui, &window);
+                failureDraw(gui, &window);
             }
             while (const optional ev = window.pollEvent()) {
                 gui.handleEvent(*ev);
@@ -634,8 +633,8 @@ int main()
                     if (activeMap.minimapEnabled && activeMap.fullscreen) activeMap.zoomMinimap(-mws->delta < 0 ? 0.8f : 1.25f);
                 }
                 else if (const auto* kp = ev->getIf<Event::KeyPressed>()) {
-                    if (kp->code == sf::Keyboard::Key::Grave)console.toggle();
-                    if (!console.isVisible()) {
+                    if (kp->code == sf::Keyboard::Key::Grave) { console->toggle(); continue; }
+                    if (!console->isVisible()) {
                         if (kp->code == sf::Keyboard::Key::M) activeMap.minimapEnabled = !activeMap.minimapEnabled;
                         if (kp->code == sf::Keyboard::Key::N and activeMap.minimapEnabled) {
                             activeMap.fullscreen = !activeMap.fullscreen;
@@ -656,7 +655,7 @@ int main()
                     }
                 }
                 else if (const auto* kp = ev->getIf<Event::KeyReleased>()) {
-                    if (console.isVisible()) continue;
+                    if (console->isVisible()) continue;
 					MEvent m;
 					m.type = "KeyReleased";
 					m.sender = "window";
@@ -679,8 +678,8 @@ int main()
     }
     catch (const exception& e) {
         cerr << "Error on startup/event gather: " << e.what() << "\n";
-        console.on();
-        failureDraw(console, gui, &window);
+        console->on();
+        failureDraw(gui, &window);
         return 1;
     }
 }

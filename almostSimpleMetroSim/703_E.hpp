@@ -14,7 +14,7 @@
 #include <unordered_map>
 #include <stdexcept>
 #include <algorithm>
-#include "includes.h"
+#include "includes.hpp"
 
 #include <array>
 #include <cmath>
@@ -1187,10 +1187,10 @@ public:
         spl.bottomSprites[S::wheelFR].sprite.setOrigin(Vector2f(197, 171));
         spl.bottomSprites[S::wheelRF].sprite.setOrigin(Vector2f(596, 171));
         spl.bottomSprites[S::wheelRR].sprite.setOrigin(Vector2f(678, 171));
-        spl.bottomSprites[S::wheelFF].relPos = Vector2f(115 * 2, 171 * 2);
-        spl.bottomSprites[S::wheelFR].relPos = Vector2f(197 * 2, 171 * 2);
-        spl.bottomSprites[S::wheelRF].relPos = Vector2f(596 * 2, 171 * 2);
-        spl.bottomSprites[S::wheelRR].relPos = Vector2f(678 * 2, 171 * 2);
+        spl.bottomSprites[S::wheelFF].relPos = Vector2f(115 * DRAW_SCALE, 171 * DRAW_SCALE);
+        spl.bottomSprites[S::wheelFR].relPos = Vector2f(197 * DRAW_SCALE, 171 * DRAW_SCALE);
+        spl.bottomSprites[S::wheelRF].relPos = Vector2f(596 * DRAW_SCALE, 171 * DRAW_SCALE);
+        spl.bottomSprites[S::wheelRR].relPos = Vector2f(678 * DRAW_SCALE, 171 * DRAW_SCALE);
 
         spl.bottomSprites[S::wheelFF].sprite.setRotation(-degrees(rand() % 360));
         spl.bottomSprites[S::wheelFR].sprite.setRotation(-degrees(rand() % 360));

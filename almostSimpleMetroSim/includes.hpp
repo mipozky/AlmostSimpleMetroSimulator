@@ -3,6 +3,8 @@
 #define METER_TO_PX 37.87f //32.11
 #define DRAW_SCALE 2.0f
 #define DRW_METER_TO_PX (METER_TO_PX * DRAW_SCALE)
+#include "console.hpp"
+extern Console* console;
 
 #include <iostream>
 #include <SFML/Audio.hpp>

@@ -1,5 +1,12 @@
 #pragma once
-#include "includes.h"
+//#include "includes.hpp"
+#pragma once
+#include <vector>
+#include <functional>
+#include <utility>
+#include <TGui/TGui.hpp>
+#include <TGui/Backend/SFML-Graphics.hpp>
+#include <SFML/Graphics.hpp>
 #include <iostream>
 #include <string>
 #include <streambuf>
@@ -14,36 +21,6 @@ extern bool simQuality;
 class Console {
 public:
     Console(tgui::Gui& gui) {
-        panel = tgui::Panel::create({ "50%", "45%" });
-        panel->getRenderer()->setBackgroundColor({ 30, 30, 30, 220 });
-        panel->setVisible(false);
-        gui.add(panel);
-
-        history = tgui::ChatBox::create();
-        history->setSize({ "100%", "90%" });
-        history->getRenderer()->setBackgroundColor(tgui::Color::Transparent);
-        history->setLineLimit(500);
-        history->setNewLinesBelowOthers(1);
-        history->setLinesStartFromTop(1);
-        history->setTextColor(tgui::Color::White);
-        panel->add(history);
-
-        input = tgui::EditBox::create();
-        input->setSize({ "100%", "10%" });
-        input->setPosition(0, "90%");
-        input->getRenderer()->setTextColor(tgui::Color::White);
-        input->setDefaultText("Enter command...");
-        panel->add(input);
-
-        input->onReturnKeyPress([this]() {
-            auto text = input->getText().toStdString();
-            if (!text.empty()) {
-                handleCommand(text);
-                input->setText("");
-            }
-            });
-    }
-    void setGui(tgui::Gui& gui) {
         panel = tgui::Panel::create({ "50%", "45%" });
         panel->getRenderer()->setBackgroundColor({ 30, 30, 30, 220 });
         panel->setVisible(false);

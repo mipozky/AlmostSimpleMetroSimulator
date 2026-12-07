@@ -156,7 +156,7 @@
   <ItemGroup>
     <ClInclude Include="703_E.hpp" />
     <ClInclude Include="console.hpp" />
-    <ClInclude Include="includes.h" />
+    <ClInclude Include="includes.hpp" />
     <ClInclude Include="map.hpp" />
     <ClInclude Include="mevent.hpp" />
     <ClInclude Include="MGraphics.hpp" />

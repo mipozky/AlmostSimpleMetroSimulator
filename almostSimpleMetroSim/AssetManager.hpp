@@ -12,6 +12,7 @@ using namespace std;
 #include <memory>
 #include <type_traits>
 #include <fstream>
+#include <filesystem>
 
 class AssetManager {
     using loadFileType = std::variant<sf::Texture, sf::SoundBuffer>;
@@ -70,22 +71,39 @@ class AssetManager {
 
     loadFileAssetManager loadFileManager;
     openFileAssetManager openFileManager;
+    vector<string> registeredLocations;
+
+	string findExistingPath(string& path) {
+        for (const auto& location : registeredLocations) {
+            if (filesystem::exists(location + path)) {
+                path = location + path;
+                return path;
+            }
+        }
+		return "*" + path;
+    }
     template <typename T>
     string getSubfolder() {
-        if constexpr (is_same_v<T, sf::Font>) return "assets\\fonts\\";
-        else if constexpr (is_same_v<T, sf::Music> or is_same_v<T, sf::SoundBuffer>) return "assets\\sounds\\";
-        else return "assets\\textures\\";
+        if constexpr (is_same_v<T, sf::Font>) return "fonts\\";
+        else if constexpr (is_same_v<T, sf::Music> or is_same_v<T, sf::SoundBuffer>) return "sounds\\";
+        else return "textures\\";
     }
-public:
 
+public:
+    void registerLocation(const string& location) {
+		registeredLocations.push_back(location);
+	}
+    AssetManager() {
+		registerLocation("assets\\");
+	}
     template <typename T>
     T& get(const std::string& path) {
         string fullPath = getSubfolder<T>() + path;
         if constexpr (std::is_same_v<T, sf::Font> || std::is_same_v<T, sf::Music>) {
-            return openFileManager.get<T>(fullPath);
+            return openFileManager.get<T>(findExistingPath(fullPath));
         }
         else {
-            return loadFileManager.get<T>(fullPath);
+            return loadFileManager.get<T>(findExistingPath(fullPath));
         }
     }
 };
